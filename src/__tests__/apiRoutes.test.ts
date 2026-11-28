@@ -116,6 +116,61 @@ describe('Next.js App Router API Integration & Security Suites', () => {
       state: 'Bihar',
       landmarkKey: 'odisha',
     });
+    expect(searchRes.headers.get('netlify-cdn-cache-control')).toBe('no-store');
+  });
+
+  it('returns distinct city telemetry with preserved hindiName and no-store CDN headers across preset switches', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL | Request) => {
+        const urlStr = typeof input === 'string' ? input : input.toString();
+        if (urlStr.includes('air-quality-api.open-meteo.com')) {
+          const lat = new URL(urlStr).searchParams.get('latitude') ?? '';
+          const pm25 = lat.startsWith('28.') ? 140 : 28;
+          const times = Array.from({ length: 30 }, (_, i) => `2026-11-28T${(i % 24).toString().padStart(2, '0')}:00`);
+          return new Response(
+            JSON.stringify({
+              hourly: {
+                time: times,
+                pm2_5: times.map(() => pm25),
+                pm10: times.map(() => pm25 + 15),
+                nitrogen_dioxide: times.map(() => 22),
+                sulphur_dioxide: times.map(() => 8),
+                carbon_monoxide: times.map(() => 500),
+                ozone: times.map(() => 35),
+              },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        return new Response(JSON.stringify({ hourly: { time: [] } }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      })
+    );
+
+    const delhiRes = await getAirQuality(
+      new Request(
+        'https://vayuvatavran.netlify.app/api/air-quality?id=delhi-ncr&lat=28.6139&lon=77.209&geolocated=false&name=Delhi+NCR&state=Delhi'
+      )
+    );
+    expect(delhiRes.status).toBe(200);
+    expect(delhiRes.headers.get('cache-control')).toBe('no-store, max-age=0');
+    expect(delhiRes.headers.get('netlify-cdn-cache-control')).toBe('no-store');
+    const delhiJson = (await delhiRes.json()) as { city: { id: string; hindiName: string }; cpcb: { aqi: number } };
+    expect(delhiJson.city).toMatchObject({ id: 'delhi-ncr', hindiName: 'दिल्ली एनसीआर' });
+
+    const blrRes = await getAirQuality(
+      new Request(
+        'https://vayuvatavran.netlify.app/api/air-quality?id=bengaluru&lat=12.9716&lon=77.5946&geolocated=false&name=Bengaluru&state=Karnataka'
+      )
+    );
+    expect(blrRes.status).toBe(200);
+    expect(blrRes.headers.get('netlify-cdn-cache-control')).toBe('no-store');
+    const blrJson = (await blrRes.json()) as { city: { id: string; name: string; hindiName: string }; cpcb: { aqi: number } };
+    expect(blrJson.city).toMatchObject({ id: 'bengaluru', name: 'Bengaluru', hindiName: 'बेंगलुरु' });
+    expect(blrJson.cpcb.aqi).not.toBe(delhiJson.cpcb.aqi);
   });
 
   it('enforces CSRF protection, Zod validation, fallback structured output, and 429 rate limiting on POST /api/assistant', async () => {

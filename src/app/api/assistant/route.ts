@@ -10,6 +10,8 @@ import {
 } from '@/types/airQuality';
 
 const MAX_REQUEST_BYTES = 700_000;
+
+export const dynamic = 'force-dynamic';
 const RATE_WINDOW_MS = 60_000;
 const RATE_MAX_REQUESTS = 15;
 const MAX_RATE_TRACKED_CLIENTS = 1000;

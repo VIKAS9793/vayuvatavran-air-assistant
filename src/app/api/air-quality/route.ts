@@ -1,9 +1,22 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { DEFAULT_CITY, inferLandmarkKey, isWithinIndiaBounds } from '@/data/indianCities';
+import {
+  DEFAULT_CITY,
+  INDIAN_CITY_PRESETS,
+  inferLandmarkKey,
+  isWithinIndiaBounds,
+} from '@/data/indianCities';
 import type { CityLocation } from '@/types/airQuality';
 import { fetchAirQualityAssessment } from '@/services/openMeteo';
 import { reverseGeocodeIndiaLocality, searchIndianCities } from '@/services/indiaGeocoding';
+
+export const dynamic = 'force-dynamic';
+
+const NO_CDN_STORE_HEADERS = {
+  'Cache-Control': 'no-store, max-age=0',
+  'CDN-Cache-Control': 'no-store',
+  'Netlify-CDN-Cache-Control': 'no-store',
+} as const;
 
 const coordsSchema = z.object({
   id: z.string().trim().min(1).max(80).optional(),
@@ -29,11 +42,11 @@ async function handleCitySearch(q: string): Promise<NextResponse> {
 
   try {
     const results = await searchIndianCities(parsedSearch.data.q);
-    return NextResponse.json({ results });
+    return NextResponse.json({ results }, { headers: NO_CDN_STORE_HEADERS });
   } catch {
     return NextResponse.json(
       { error: 'Unable to search cities right now. Please try again.' },
-      { status: 502 }
+      { status: 502, headers: NO_CDN_STORE_HEADERS }
     );
   }
 }
@@ -47,14 +60,15 @@ function buildCityLocation(params: {
   readonly isGeo: boolean;
 }): CityLocation {
   const { id, lat, lon, cityName, stateName, isGeo } = params;
+  const matchedPreset = !isGeo && id ? INDIAN_CITY_PRESETS.find((c) => c.id === id) : undefined;
   return {
     id: id ?? `loc-${lat.toFixed(2)}-${lon.toFixed(2)}`,
     name: cityName,
-    hindiName: cityName,
+    hindiName: matchedPreset?.hindiName ?? cityName,
     state: stateName,
     latitude: lat,
     longitude: lon,
-    landmarkKey: inferLandmarkKey(cityName, stateName),
+    landmarkKey: matchedPreset?.landmarkKey ?? inferLandmarkKey(cityName, stateName),
     isGeolocated: isGeo,
   };
 }
@@ -138,18 +152,19 @@ export async function GET(request: Request): Promise<NextResponse> {
 
   const resolved = await resolveTargetCity(searchParams);
   if (!resolved.ok) {
-    return NextResponse.json({ error: resolved.error }, { status: resolved.status });
+    return NextResponse.json(
+      { error: resolved.error },
+      { status: resolved.status, headers: NO_CDN_STORE_HEADERS }
+    );
   }
 
   try {
     const assessment = await fetchAirQualityAssessment(resolved.city);
-    return NextResponse.json(assessment, {
-      headers: { 'Cache-Control': 'public, s-maxage=300, stale-while-revalidate=600' },
-    });
+    return NextResponse.json(assessment, { headers: NO_CDN_STORE_HEADERS });
   } catch {
     return NextResponse.json(
       { error: 'Unable to fetch live air quality updates right now.' },
-      { status: 502 }
+      { status: 502, headers: NO_CDN_STORE_HEADERS }
     );
   }
 }

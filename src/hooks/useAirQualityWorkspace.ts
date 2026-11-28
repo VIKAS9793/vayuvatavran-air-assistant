@@ -60,7 +60,10 @@ function buildGeolocatedCity(latitude: number, longitude: number): CityLocation 
   };
 }
 
-async function fetchCityAssessment(city: CityLocation): Promise<AirQualityAssessment> {
+async function fetchCityAssessment(
+  city: CityLocation,
+  signal?: AbortSignal
+): Promise<AirQualityAssessment> {
   const params = new URLSearchParams({
     id: city.id,
     lat: city.latitude.toString(),
@@ -72,7 +75,10 @@ async function fetchCityAssessment(city: CityLocation): Promise<AirQualityAssess
     params.set('state', city.state);
   }
 
-  const res = await fetch(`/api/air-quality?${params.toString()}`);
+  const res = await fetch(`/api/air-quality?${params.toString()}`, {
+    cache: 'no-store',
+    signal,
+  });
   const json = (await res.json()) as AirQualityAssessment & { error?: string };
   if (!res.ok) {
     throw new Error(json.error ?? 'Could not check air quality for this location.');
@@ -185,12 +191,19 @@ export function useAirQualityWorkspace({
   }, [workspace.assessment]);
 
   const initialBootHandledRef = useRef(Boolean(initialAssessment));
+  const telemetryAbortRef = useRef<AbortController | null>(null);
 
   const loadCityTelemetry = useCallback(
     async (city: CityLocation, announceToast = false) => {
+      telemetryAbortRef.current?.abort();
+      const controller = new AbortController();
+      telemetryAbortRef.current = controller;
+
       dispatchWorkspace({ type: 'START_FETCH', cityName: city.name });
       try {
-        const nextAssessment = await fetchCityAssessment(city);
+        const nextAssessment = await fetchCityAssessment(city, controller.signal);
+        if (controller.signal.aborted) return;
+
         dispatchWorkspace({ type: 'TELEMETRY_SUCCESS', assessment: nextAssessment });
         if (announceToast) {
           const localizedName =
@@ -198,6 +211,7 @@ export function useAirQualityWorkspace({
           onShowToast(msgs.workspace.telemetryUpdatedToast(localizedName));
         }
       } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
         const message =
           err instanceof Error ? err.message : 'Unable to check live air conditions right now.';
         const previousAssessment = assessmentRef.current;

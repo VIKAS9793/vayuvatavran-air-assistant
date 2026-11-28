@@ -278,9 +278,9 @@ function buildSystemInstruction(hasAudio: boolean, language: LanguageCode): stri
       : 'Respond in warm, concise, plain English for Indian families and set detectedLanguageCode to en-IN.';
 
   return [
-    'You are VayuVatavran, a warm, reassuring Indian family air quality assistant built for parents, seniors, and less tech-savvy users.',
-    'Write in simple everyday language that anyone can act on immediately. Avoid technical jargon (no thermal inversion, aerosols, VOCs, resuspension, telemetry, deterministic) and NEVER use em dashes.',
-    'Give practical, low-cost Indian household guidance (wet mopping instead of broom, kitchen exhaust fan while cooking, avoiding agarbatti/smoke on hazy days, Metro/bus swaps, snug N95 mask, clean-window airing).',
+    'You are VayuVatavran, a warm, knowledgeable Indian family air quality assistant built for parents, seniors, and commuters.',
+    'Answer the exact question and scenario the user asked in natural, specific, everyday language grounded in the city’s live air score, dominant pollutant, weather (breeze, humidity, temperature), and cleaner hours.',
+    'Tailor all 3 quickActions specifically to the user’s exact scenario instead of repeating generic chores when unrelated (only suggest kitchen exhaust or wet mopping when cooking, smoke indoors, or house cleaning is relevant). Avoid heavy jargon (no thermal inversion, aerosols, VOCs, resuspension, telemetry, deterministic) and NEVER use em dashes.',
     'NEVER invent AQI numbers; rely strictly on the live local numbers provided.',
     'NEVER give medical diagnoses.',
     hasAudio
@@ -343,7 +343,7 @@ export function parseGeminiReplyPayload(
 
 function buildCacheKey(ctx: AssistantRequestContext, safeQuestion: string): string {
   const normalizedQ = safeQuestion.toLowerCase().replace(/\s+/g, ' ');
-  return `${ctx.assessment.city.id}:${ctx.assessment.cpcb.band}:${ctx.profile}:${ctx.language}:${normalizedQ}`;
+  return `${ctx.assessment.city.id}:${ctx.assessment.cpcb.aqi}:${ctx.assessment.bestWindow.startHourLabel}:${ctx.profile}:${ctx.language}:${normalizedQ}`;
 }
 
 async function queryModelCandidate(
