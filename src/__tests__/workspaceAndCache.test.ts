@@ -18,19 +18,38 @@ import {
   assistantReducer,
   workspaceReducer,
 } from '@/machines/appStateMachine';
+import { getMessages } from '@/i18n/messages';
+import { computeHourlyChartGeometry } from '@/utils/chartGeometry';
+import { getSegmentShapeClass } from '@/components/m3e/ButtonGroup';
 import { calculateCpcbAqi } from '@/utils/cpcbAqi';
 import type { AirQualityAssessment, HourlyAirSlot } from '@/types/airQuality';
+
+function formatHourLabel(hour: number): string {
+  if (hour === 0) return '12 AM';
+  if (hour < 12) return `${hour} AM`;
+  if (hour === 12) return '12 PM';
+  return `${hour - 12} PM`;
+}
 
 function buildHourlySlots(): HourlyAirSlot[] {
   const slots: HourlyAirSlot[] = [];
   for (let hour = 0; hour < 24; hour++) {
     const padHour = hour.toString().padStart(2, '0');
     const isAfternoonClean = hour >= 13 && hour <= 16;
-    const pm25 = isAfternoonClean ? 42 : hour <= 8 ? 145 : 95;
+    const isMorningPeak = hour <= 8;
+    let pm25 = 95;
+    let aqi = 215;
+    if (isAfternoonClean) {
+      pm25 = 42;
+      aqi = 70;
+    } else if (isMorningPeak) {
+      pm25 = 145;
+      aqi = 319;
+    }
     slots.push({
       isoTime: `2026-11-28T${padHour}:00`,
-      hourLabel: hour === 0 ? '12 AM' : hour < 12 ? `${hour} AM` : hour === 12 ? '12 PM' : `${hour - 12} PM`,
-      aqi: isAfternoonClean ? 70 : hour <= 8 ? 319 : 215,
+      hourLabel: formatHourLabel(hour),
+      aqi,
       pm25,
       band: isAfternoonClean ? 'satisfactory' : 'poor',
       windSpeedKmh: isAfternoonClean ? 14 : 4,
@@ -159,5 +178,29 @@ describe('Bounded Cache, Clean-Air Window, Guidance Content & FSM Transitions', 
 
     const cleared = assistantReducer(errTurn, { type: 'CLEAR_HISTORY' });
     expect(cleared).toEqual(INITIAL_ASSISTANT_STATE);
+  });
+
+  it('provides complete en/hi message dictionaries without em dashes', () => {
+    const en = getMessages('en');
+    const hi = getMessages('hi');
+    expect(Object.keys(en)).toEqual(Object.keys(hi));
+    expect(en.nav.skipToContent).toBeTruthy();
+    expect(hi.nav.skipToContent).toBeTruthy();
+    expect(en.hero.displayTitle).not.toContain('\u2014');
+    expect(hi.hero.displayTitle).not.toContain('\u2014');
+  });
+
+  it('computes 24h SVG chart geometry safely and resolves segment corner classes', () => {
+    const slots = buildHourlySlots();
+    const geometry = computeHourlyChartGeometry(slots, '1 PM');
+    expect(geometry).not.toBeNull();
+    expect(geometry?.coords).toHaveLength(24);
+    expect(geometry?.curvePath.startsWith('M ')).toBe(true);
+    expect(computeHourlyChartGeometry([], '1 PM')).toBeNull();
+
+    expect(getSegmentShapeClass(true, false, false)).toBe('rounded-full');
+    expect(getSegmentShapeClass(false, true, false)).toBe('rounded-l-full rounded-r-[12px]');
+    expect(getSegmentShapeClass(false, false, true)).toBe('rounded-r-full rounded-l-[12px]');
+    expect(getSegmentShapeClass(false, false, false)).toBe('rounded-[12px]');
   });
 });

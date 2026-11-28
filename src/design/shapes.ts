@@ -126,7 +126,7 @@ export function interpolateShapePoints(
 /**
  * Converts a closed point ring into a smooth Catmull-Rom Cubic Bezier SVG path string.
  */
-export function pointsToSmoothSvgPath(points: readonly Point2D[]): string {
+function pointsToSmoothSvgPath(points: readonly Point2D[]): string {
   const n = points.length;
   if (n < 3) return '';
 
@@ -137,10 +137,11 @@ export function pointsToSmoothSvgPath(points: readonly Point2D[]): string {
   const segments: string[] = [`M ${first.x.toFixed(2)} ${first.y.toFixed(2)}`];
 
   for (let i = 0; i < n; i++) {
-    const p0 = points[(i - 1 + n) % n]!;
-    const p1 = points[i]!;
-    const p2 = points[(i + 1) % n]!;
-    const p3 = points[(i + 2) % n]!;
+    const p0 = points[(i - 1 + n) % n];
+    const p1 = points[i];
+    const p2 = points[(i + 1) % n];
+    const p3 = points[(i + 2) % n];
+    if (!p0 || !p1 || !p2 || !p3) continue;
 
     const cp1x = p1.x + (p2.x - p0.x) * tension;
     const cp1y = p1.y + (p2.y - p0.y) * tension;

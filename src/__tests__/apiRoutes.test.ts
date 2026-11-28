@@ -166,11 +166,26 @@ describe('Next.js App Router API Integration & Security Suites', () => {
       quickActions: string[];
       mode: string;
     };
+    expect(okRes.headers.get('cache-control')).toBe('no-store');
+    expect(okRes.headers.get('x-ratelimit-limit')).toBe('15');
     expect(okJson.answer).toContain('Mumbai');
     expect(okJson.quickActions).toHaveLength(3);
     expect(okJson.mode).toBe('deterministic_fallback');
 
+    const oversizedReq = new Request('https://vayuvatavran.netlify.app/api/assistant', {
+      method: 'POST',
+      headers: {
+        host: 'vayuvatavran.netlify.app',
+        origin: 'https://vayuvatavran.netlify.app',
+        'content-type': 'application/json',
+        'x-forwarded-for': '198.51.100.77',
+      },
+      body: JSON.stringify({ question: 'a'.repeat(705_000) }),
+    });
+    expect((await postAssistant(oversizedReq)).status).toBe(413);
+
     let rateLimitedStatus = 200;
+    let retryAfterHeader: string | null = null;
     for (let i = 0; i < 16; i++) {
       const burstReq = new Request('https://vayuvatavran.netlify.app/api/assistant', {
         method: 'POST',
@@ -184,7 +199,9 @@ describe('Next.js App Router API Integration & Security Suites', () => {
       });
       const r = await postAssistant(burstReq);
       rateLimitedStatus = r.status;
+      retryAfterHeader = r.headers.get('retry-after');
     }
     expect(rateLimitedStatus).toBe(429);
+    expect(retryAfterHeader).toBe('60');
   });
 });

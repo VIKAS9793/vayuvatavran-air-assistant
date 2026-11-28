@@ -12,6 +12,13 @@ function stripEmDashes(input: string): string {
   return input.replace(/\u2014/g, ', ');
 }
 
+function getImpactPeriodLabel(period: 'today' | 'week', language: LanguageCode): string {
+  if (period === 'week') {
+    return language === 'hi' ? 'इस सप्ताह' : 'This week';
+  }
+  return language === 'hi' ? 'आज' : 'Today';
+}
+
 export function buildFamilyAdvisoryText(
   assessment: AirQualityAssessment,
   profile: HouseholdProfileId,
@@ -53,7 +60,7 @@ export function buildImpactShareText(params: {
   readonly language: LanguageCode;
 }): string {
   const isHi = params.language === 'hi';
-  const periodLabel = params.period === 'week' ? (isHi ? 'इस सप्ताह' : 'This week') : isHi ? 'आज' : 'Today';
+  const periodLabel = getImpactPeriodLabel(params.period, params.language);
 
   const raw = isHi
     ? `*मेरी VayuVatavran साफ-हवा प्रगति (${params.cityName}, ${periodLabel})*\n• साफ हवा सुरक्षा: ${params.protectionPct}%\n• पूरे किए गए घरेलू कदम: ${params.completedCount}\n• मेट्रो / साझा यात्राएं: ${params.sharedRides} (~${params.co2SavedKg.toFixed(1)} kg वाहन धुआं बचाया)`
@@ -96,7 +103,11 @@ function subscribeNoop(): () => void {
 }
 
 function getTtsSupportSnapshot(): boolean {
-  return typeof window !== 'undefined' && 'speechSynthesis' in window && typeof SpeechSynthesisUtterance !== 'undefined';
+  return (
+    typeof window !== 'undefined' &&
+    'speechSynthesis' in window &&
+    typeof SpeechSynthesisUtterance !== 'undefined'
+  );
 }
 
 function getTtsSupportServer(): boolean {
@@ -124,8 +135,9 @@ function pickPreferredVoice(targetLang: SupportedSpeechLocale): SpeechSynthesisV
   const regional = voices.find((v) => v.lang.toLowerCase().startsWith(prefix));
   if (regional) return regional;
 
-  // Fallback to Indian Hindi or English voice if a rare state language pack isn't installed on device
-  const fallbackIn = voices.find((v) => v.lang.toLowerCase() === 'hi-in' || v.lang.toLowerCase() === 'en-in');
+  const fallbackIn = voices.find(
+    (v) => v.lang.toLowerCase() === 'hi-in' || v.lang.toLowerCase() === 'en-in'
+  );
   return fallbackIn ?? null;
 }
 
@@ -147,7 +159,7 @@ export function stopSpeaking(): void {
   }
 }
 
-export function toggleSpeakText(
+function toggleSpeakText(
   id: string,
   text: string,
   languageOrLocale: LanguageCode | SupportedSpeechLocale
@@ -174,9 +186,7 @@ export function toggleSpeakText(
   utterance.pitch = 1.0;
 
   const voice = pickPreferredVoice(targetLang);
-  if (voice) {
-    utterance.voice = voice;
-  }
+  if (voice) utterance.voice = voice;
 
   currentSpeakingId = id;
   notifyTts();

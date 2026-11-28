@@ -15,7 +15,7 @@ export interface StoredPrefs {
 const PREFS_KEY = 'vayuvatavran:prefs:v2';
 
 // Start with zero pre-checked habits or fake trips until the family logs real actions.
-export const DEFAULT_PREFS: StoredPrefs = {
+const DEFAULT_PREFS: StoredPrefs = {
   theme: 'light',
   language: 'en',
   profile: 'general',
@@ -66,7 +66,7 @@ function subscribePrefs(cb: () => void): () => void {
 }
 
 /** Updates persisted user preferences and notifies all subscribed components. */
-export function updateStoredPrefs(updater: (prev: StoredPrefs) => StoredPrefs): void {
+function updateStoredPrefs(updater: (prev: StoredPrefs) => StoredPrefs): void {
   const next = updater(readPrefsSnapshot());
   try {
     const serialized = JSON.stringify(next);

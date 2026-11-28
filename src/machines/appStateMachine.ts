@@ -77,7 +77,7 @@ export type WorkspaceEvent =
   | { type: 'TELEMETRY_ERROR'; message: string }
   | { type: 'SET_PROFILE'; profile: HouseholdProfileId };
 
-export function getShapeForState(status: WorkspaceStatus, band?: CpcbBand): M3ShapeName {
+function getShapeForState(status: WorkspaceStatus, band?: CpcbBand): M3ShapeName {
   if (status === 'booting' || status === 'locating_city' || status === 'fetching_telemetry') {
     return 'Cookie9Sided';
   }

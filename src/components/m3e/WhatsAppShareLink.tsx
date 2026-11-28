@@ -14,11 +14,11 @@ interface WhatsAppShareLinkProps {
 
 const VARIANT_CLASSES: Record<NonNullable<WhatsAppShareLinkProps['variant']>, string> = {
   solid:
-    'm3e-pressable inline-flex items-center gap-1.5 rounded-full bg-[#1b7a43] text-white font-semibold cursor-pointer hover:brightness-110',
+    'm3e-pressable inline-flex items-center gap-1.5 rounded-full bg-[var(--md-sys-color-whatsapp)] text-white font-semibold cursor-pointer hover:brightness-110',
   'solid-icon':
-    'm3e-pressable w-8 h-8 rounded-full bg-[#1b7a43] text-white inline-flex items-center justify-center cursor-pointer hover:brightness-110 shrink-0',
+    'm3e-pressable w-8 h-8 rounded-full bg-[var(--md-sys-color-whatsapp)] text-white inline-flex items-center justify-center cursor-pointer hover:brightness-110 shrink-0',
   'subtle-icon':
-    'w-8 h-8 rounded-full bg-[#1b7a43]/15 text-[#1b7a43] dark:text-[#79da9f] flex items-center justify-center cursor-pointer hover:bg-[#1b7a43]/25 shrink-0',
+    'w-8 h-8 rounded-full bg-[var(--md-sys-color-whatsapp-tint)] text-[var(--md-sys-color-whatsapp)] dark:text-[var(--md-sys-color-on-whatsapp-dark)] flex items-center justify-center cursor-pointer hover:brightness-95 shrink-0',
 };
 
 /**

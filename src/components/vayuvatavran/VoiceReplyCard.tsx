@@ -3,9 +3,10 @@
 import React from 'react';
 import type { AssistantTurn } from '@/machines/appStateMachine';
 import type { LanguageCode } from '@/types/airQuality';
+import { getMessages } from '@/i18n/messages';
 import { SpeechToggleButton } from '@/components/m3e/SpeechToggleButton';
 import { WhatsAppShareLink } from '@/components/m3e/WhatsAppShareLink';
-import { M3Icon } from '@/components/m3e/M3Icon';
+import { ActionChecklist } from '@/components/m3e/ActionChecklist';
 import { buildAiReplyShareText, buildWhatsAppShareUrl } from '@/utils/shareAndTts';
 
 interface VoiceReplyCardProps {
@@ -19,7 +20,7 @@ interface VoiceReplyCardProps {
 
 /**
  * Instant spoken-answer card displayed inside `VoiceQuerySheet` with detected transcript,
- * audio read-aloud toggle, WhatsApp share action, and 3 family quick actions.
+ * audio read-aloud toggle, WhatsApp share action, and shared checklist recommendations.
  */
 export function VoiceReplyCard({
   turn,
@@ -29,13 +30,13 @@ export function VoiceReplyCard({
   isSpeaking,
   onToggleSpeak,
 }: VoiceReplyCardProps): React.ReactElement {
-  const isHi = language === 'hi';
+  const msgs = getMessages(language);
 
   return (
     <div className="rounded-[24px] bg-[var(--md-sys-color-surface-container-lowest)] p-5 space-y-3 border border-[var(--md-sys-color-outline-variant)]/40 shadow-xs">
       <div className="flex items-start justify-between gap-2">
         <div className="text-xs font-semibold text-[var(--md-sys-color-primary)]">
-          {isHi ? 'आपने पूछा:' : 'You asked:'}{' '}
+          {msgs.voice.youAskedLabel}{' '}
           <span className="text-[var(--md-sys-color-on-surface)]">
             &ldquo;{turn.question}&rdquo;
           </span>
@@ -46,14 +47,14 @@ export function VoiceReplyCard({
             href={buildWhatsAppShareUrl(
               buildAiReplyShareText(turn.question, turn.response, cityName, language)
             )}
-            ariaLabel="Share answer on WhatsApp"
+            ariaLabel={msgs.companion.shareWhatsAppAria}
           />
           {ttsSupported ? (
             <SpeechToggleButton
               active={isSpeaking}
               onToggle={onToggleSpeak}
-              listenLabel={isHi ? 'फिर सुनें' : 'Listen'}
-              stopLabel={isHi ? 'रोकें' : 'Stop'}
+              listenLabel={msgs.voice.listenAgain}
+              stopLabel={msgs.common.stop}
               className="min-h-[32px] px-3 text-xs"
             />
           ) : null}
@@ -64,21 +65,7 @@ export function VoiceReplyCard({
         {turn.response.answer}
       </p>
 
-      {turn.response.quickActions.length > 0 ? (
-        <ul className="space-y-1.5">
-          {turn.response.quickActions.map((act) => (
-            <li key={act} className="flex items-start gap-2 text-xs sm:text-sm">
-              <M3Icon
-                name="check_circle"
-                filled
-                size={16}
-                className="mt-0.5 text-[var(--md-sys-color-success)] shrink-0"
-              />
-              <span>{act}</span>
-            </li>
-          ))}
-        </ul>
-      ) : null}
+      <ActionChecklist actions={turn.response.quickActions} />
     </div>
   );
 }

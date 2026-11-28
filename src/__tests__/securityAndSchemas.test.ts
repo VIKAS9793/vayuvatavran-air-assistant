@@ -6,6 +6,7 @@ import {
   MODEL_CASCADE,
   buildDeterministicFallback,
   detectKeyMode,
+  geminiReplySchema,
   generateAssistantAdvice,
   getAssistantQuotaHealth,
   isModelInCooldown,
@@ -163,5 +164,21 @@ describe('Prompt Security, Key Isolation & Quota Exhaustion Guardrails', () => {
       },
     });
     expect(isTrustedOrigin(sameOriginReq)).toBe(true);
+  });
+
+  it('validates Gemini JSON output at runtime with geminiReplySchema', () => {
+    const valid = geminiReplySchema.safeParse({
+      answer: 'Wait until 1 PM before taking children outdoors.',
+      quickActions: ['Keep windows shut until 1 PM', 'Use damp mopping indoors'],
+      whyThisMatters: 'Afternoon mixing reduces near-ground PM2.5.',
+      estimatedImpact: 'Lowers inhaled dust by ~40%.',
+    });
+    expect(valid.success).toBe(true);
+
+    const invalid = geminiReplySchema.safeParse({
+      answer: 'Ok',
+      quickActions: [],
+    });
+    expect(invalid.success).toBe(false);
   });
 });

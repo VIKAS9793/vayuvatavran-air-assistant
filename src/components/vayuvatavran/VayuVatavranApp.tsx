@@ -1,29 +1,22 @@
 'use client';
 
 import React, { useCallback, useEffect, useReducer, useState } from 'react';
-import type { AirQualityAssessment, VoiceAudioPayload } from '@/types/airQuality';
+import type { AirQualityAssessment } from '@/types/airQuality';
 import { DEFAULT_CITY } from '@/data/indianCities';
+import { getMessages } from '@/i18n/messages';
 import { buildFamilyAdvisoryText, buildWhatsAppShareUrl, stopSpeaking } from '@/utils/shareAndTts';
-import {
-  INITIAL_UI_STATE,
-  uiNavigationReducer,
-  type AssistantTurn,
-  type NavTab,
-} from '@/machines/appStateMachine';
+import { INITIAL_UI_STATE, uiNavigationReducer, type NavTab } from '@/machines/appStateMachine';
 import { useStoredPreferences } from '@/hooks/useStoredPreferences';
 import { useAirQualityWorkspace } from '@/hooks/useAirQualityWorkspace';
+import { useWorkspaceActions } from '@/hooks/useWorkspaceActions';
 import { NavigationShell } from '@/components/m3e/NavigationShell';
-import { ExpressiveButton } from '@/components/m3e/ExpressiveButton';
-import { M3Icon } from '@/components/m3e/M3Icon';
 import { Toast } from '@/components/m3e/Toast';
-import { TodayPulseView } from '@/components/vayuvatavran/TodayPulseView';
-import { IndoorDefenseView } from '@/components/vayuvatavran/IndoorDefenseView';
 import { CompanionView } from '@/components/vayuvatavran/CompanionView';
-import { ImpactLedgerView } from '@/components/vayuvatavran/ImpactLedgerView';
-import { IntroVideoSheet } from '@/components/vayuvatavran/IntroVideoSheet';
-import { VoiceQuerySheet } from '@/components/vayuvatavran/VoiceQuerySheet';
-import { CitySelectorSheet } from '@/components/vayuvatavran/CitySelectorSheet';
-import { PollutantBreakdownSheet } from '@/components/vayuvatavran/PollutantBreakdownSheet';
+import {
+  WorkspaceErrorCard,
+  WorkspaceTabContent,
+} from '@/components/vayuvatavran/WorkspaceTabContent';
+import { WorkspaceModalStack } from '@/components/vayuvatavran/WorkspaceModalStack';
 
 interface VayuVatavranAppProps {
   readonly initialAssessment: AirQualityAssessment | null;
@@ -31,9 +24,158 @@ interface VayuVatavranAppProps {
 
 const INTRO_VIDEO_ID = process.env.NEXT_PUBLIC_INTRO_VIDEO_ID?.trim() || 'Fc_DZVrPsv4';
 
+function isWorkspaceLoading(status: string): boolean {
+  return status === 'booting' || status === 'locating_city' || status === 'fetching_telemetry';
+}
+
+interface AppViewportProps {
+  readonly uiState: ReturnType<typeof uiNavigationReducer>;
+  readonly dispatchUi: React.Dispatch<Parameters<typeof uiNavigationReducer>[1]>;
+  readonly prefs: ReturnType<typeof useStoredPreferences>['prefs'];
+  readonly updatePrefs: ReturnType<typeof useStoredPreferences>['updatePrefs'];
+  readonly ws: ReturnType<typeof useAirQualityWorkspace>;
+  readonly actions: ReturnType<typeof useWorkspaceActions>;
+  readonly toastMessage: string | null;
+  readonly onDismissToast: () => void;
+  readonly onSelectTab: (tab: NavTab) => void;
+}
+
+function AppViewport({
+  uiState,
+  dispatchUi,
+  prefs,
+  updatePrefs,
+  ws,
+  actions,
+  toastMessage,
+  onDismissToast,
+  onSelectTab,
+}: AppViewportProps): React.ReactElement {
+  const msgs = getMessages(prefs.language);
+  const activeCity = ws.workspace.assessment?.city ?? DEFAULT_CITY;
+  const familyWhatsAppHref = ws.workspace.assessment
+    ? buildWhatsAppShareUrl(
+        buildFamilyAdvisoryText(ws.workspace.assessment, prefs.profile, prefs.language)
+      )
+    : 'https://wa.me/';
+
+  const rightPanel =
+    uiState.activeTab !== 'companion' ? (
+      <CompanionView
+        compact
+        state={ws.assistant}
+        assessment={ws.workspace.assessment}
+        language={prefs.language}
+        onSubmitQuestion={(q) => void actions.handleAskQuestion(q)}
+        onSubmitVoice={(audio) => actions.handleAskVoice(audio, true)}
+        onClearChat={actions.handleClearChat}
+        onCopyText={actions.handleCopyText}
+      />
+    ) : undefined;
+
+  return (
+    <>
+      <div className="sr-only" aria-live="polite" aria-atomic="true">
+        {ws.workspace.announcement}
+      </div>
+
+      <NavigationShell
+        activeTab={uiState.activeTab}
+        onSelectTab={onSelectTab}
+        city={activeCity}
+        onSelectCityPreset={(preset) => void ws.loadCityTelemetry(preset, true)}
+        activeShape={ws.workspace.activeShape}
+        theme={prefs.theme}
+        onToggleTheme={() =>
+          updatePrefs((prev) => ({ ...prev, theme: prev.theme === 'light' ? 'dark' : 'light' }))
+        }
+        language={prefs.language}
+        onToggleLanguage={() => {
+          stopSpeaking();
+          updatePrefs((prev) => ({ ...prev, language: prev.language === 'en' ? 'hi' : 'en' }));
+        }}
+        onOpenCitySheet={() => dispatchUi({ type: 'OPEN_SHEET', sheet: 'city' })}
+        onLocateMe={ws.handleLocateMe}
+        isLocating={ws.workspace.status === 'locating_city'}
+        updatedAtLabel={ws.workspace.assessment?.updatedAtLabel ?? 'Live'}
+        sourceLabel={ws.workspace.assessment?.dataSourceLabel ?? msgs.nav.defaultSourceLabel}
+        introVideoId={INTRO_VIDEO_ID}
+        onOpenVideoGuide={() => dispatchUi({ type: 'OPEN_SHEET', sheet: 'video' })}
+        rightPanel={rightPanel}
+      >
+        {ws.workspace.status === 'error' && !ws.workspace.assessment ? (
+          <WorkspaceErrorCard
+            language={prefs.language}
+            errorMessage={ws.workspace.errorMessage}
+            onRetry={() => void ws.loadCityTelemetry(DEFAULT_CITY, true)}
+          />
+        ) : null}
+
+        <WorkspaceTabContent
+          activeTab={uiState.activeTab}
+          assessment={ws.workspace.assessment}
+          activeShape={ws.workspace.activeShape}
+          isLoading={isWorkspaceLoading(ws.workspace.status)}
+          profile={prefs.profile}
+          language={prefs.language}
+          completedHackIds={prefs.completedHackIds}
+          sharedCommuteTrips={prefs.sharedCommuteTrips}
+          assistant={ws.assistant}
+          whatsAppHref={familyWhatsAppHref}
+          introVideoId={INTRO_VIDEO_ID}
+          onChangeProfile={(profile) => {
+            updatePrefs((prev) => ({ ...prev, profile }));
+            ws.dispatchWorkspace({ type: 'SET_PROFILE', profile });
+          }}
+          onSelectTab={onSelectTab}
+          onOpenWhySheet={() => dispatchUi({ type: 'OPEN_SHEET', sheet: 'why' })}
+          onOpenVoiceSheet={() => dispatchUi({ type: 'OPEN_SHEET', sheet: 'voice' })}
+          onOpenVideoGuide={() => dispatchUi({ type: 'OPEN_SHEET', sheet: 'video' })}
+          onCopyAdvisory={actions.handleCopyAdvisory}
+          onCopyText={actions.handleCopyText}
+          onAskQuestion={(q) => void actions.handleAskQuestion(q)}
+          onSubmitVoice={(audio) => actions.handleAskVoice(audio)}
+          onClearChat={actions.handleClearChat}
+          onToggleHack={actions.handleToggleHack}
+          onChangeCommuteTrips={(d) =>
+            updatePrefs((prev) => ({
+              ...prev,
+              sharedCommuteTrips: Math.max(0, prev.sharedCommuteTrips + d),
+            }))
+          }
+        />
+      </NavigationShell>
+
+      <Toast message={toastMessage} onDismiss={onDismissToast} />
+
+      <WorkspaceModalStack
+        activeSheet={uiState.activeSheet}
+        onCloseSheet={() => dispatchUi({ type: 'CLOSE_SHEET' })}
+        language={prefs.language}
+        activeCity={activeCity}
+        assessment={ws.workspace.assessment}
+        cityQuery={ws.cityQuery}
+        onCityQueryChange={ws.setCityQuery}
+        searchingCities={ws.searchingCities}
+        searchResults={ws.visibleSearchResults}
+        onSelectCity={(city) => void ws.loadCityTelemetry(city, true)}
+        videoId={INTRO_VIDEO_ID}
+        autoSpeakVoice={prefs.autoSpeakVoice}
+        onToggleAutoSpeak={() =>
+          updatePrefs((prev) => ({ ...prev, autoSpeakVoice: !prev.autoSpeakVoice }))
+        }
+        onSubmitAudio={(audio) => actions.handleAskVoice(audio, true)}
+        onSubmitSuggestedText={(q) =>
+          ws.executeAssistantQuery({ question: q, autoSpeakReply: true, stayOnCurrentView: true })
+        }
+      />
+    </>
+  );
+}
+
 /**
  * Root client shell composing persisted family preferences, workspace air telemetry,
- * Material 3 Expressive adaptive navigation, and specialized contextual drawers.
+ * Material 3 Expressive adaptive navigation, tab views, and modal drawers.
  */
 export function VayuVatavranApp({
   initialAssessment,
@@ -47,285 +189,50 @@ export function VayuVatavranApp({
     dispatchUi({ type: 'SELECT_TAB', tab });
   }, []);
 
-  const handleShowToast = useCallback((message: string) => {
-    setToastMessage(message);
-  }, []);
-
-  const {
-    workspace,
-    dispatchWorkspace,
-    assistant,
-    dispatchAssistant,
-    cityQuery,
-    setCityQuery,
-    searchingCities,
-    visibleSearchResults,
-    loadCityTelemetry,
-    handleLocateMe,
-    executeAssistantQuery,
-  } = useAirQualityWorkspace({
+  const ws = useAirQualityWorkspace({
     initialAssessment,
     profile: prefs.profile,
     language: prefs.language,
     autoSpeakVoice: prefs.autoSpeakVoice,
     onSelectTab: handleSelectTab,
-    onShowToast: handleShowToast,
+    onShowToast: setToastMessage,
   });
 
-  const { activeTab, activeSheet } = uiState;
-  const activeCity = workspace.assessment?.city ?? DEFAULT_CITY;
-  const activeBand = workspace.assessment?.cpcb.band ?? 'satisfactory';
+  const activeBand = ws.workspace.assessment?.cpcb.band ?? 'satisfactory';
 
   useEffect(() => {
     const root = document.documentElement;
     root.setAttribute('data-theme', prefs.theme);
     root.setAttribute('data-aqi-band', activeBand);
-  }, [prefs.theme, activeBand]);
+    root.lang = prefs.language;
+  }, [prefs.theme, prefs.language, activeBand]);
 
-  const handleAskQuestion = useCallback(
-    (question: string): Promise<AssistantTurn | null> => {
-      return executeAssistantQuery({ question });
-    },
-    [executeAssistantQuery]
+  const clearAssistant = useCallback(
+    () => ws.dispatchAssistant({ type: 'CLEAR_HISTORY' }),
+    [ws]
   );
 
-  const handleAskVoice = useCallback(
-    (audio: VoiceAudioPayload, stayOnCurrentView = false): Promise<AssistantTurn | null> => {
-      return executeAssistantQuery({
-        audio,
-        autoSpeakReply: true,
-        stayOnCurrentView,
-      });
-    },
-    [executeAssistantQuery]
-  );
-
-  const handleToggleHack = useCallback(
-    (id: string) => {
-      updatePrefs((prev) => {
-        const exists = prev.completedHackIds.includes(id);
-        const nextIds = exists
-          ? prev.completedHackIds.filter((item) => item !== id)
-          : [...prev.completedHackIds, id];
-        return { ...prev, completedHackIds: nextIds };
-      });
-      setToastMessage(
-        prefs.language === 'hi' ? 'आज की आदत अपडेट हुई' : 'Today’s habit saved'
-      );
-    },
-    [prefs.language, updatePrefs]
-  );
-
-  const handleCopyText = useCallback(
-    (text: string) => {
-      if (typeof navigator === 'undefined' || !navigator.clipboard) return;
-      void navigator.clipboard.writeText(text).then(() => {
-        setToastMessage(
-          prefs.language === 'hi' ? 'संदेश कॉपी हो गया!' : 'Copied to clipboard!'
-        );
-      });
-    },
-    [prefs.language]
-  );
-
-  const handleCopyAdvisory = useCallback(() => {
-    if (!workspace.assessment) return;
-    handleCopyText(buildFamilyAdvisoryText(workspace.assessment, prefs.profile, prefs.language));
-  }, [handleCopyText, prefs.language, prefs.profile, workspace.assessment]);
-
-  const handleClearChat = useCallback(() => {
-    dispatchAssistant({ type: 'CLEAR_HISTORY' });
-    setToastMessage(prefs.language === 'hi' ? 'चैट साफ किया गया' : 'Conversation cleared');
-  }, [dispatchAssistant, prefs.language]);
-
-  const familyWhatsAppHref = workspace.assessment
-    ? buildWhatsAppShareUrl(
-        buildFamilyAdvisoryText(workspace.assessment, prefs.profile, prefs.language)
-      )
-    : 'https://wa.me/';
-
-  const isLoading =
-    workspace.status === 'booting' ||
-    workspace.status === 'locating_city' ||
-    workspace.status === 'fetching_telemetry';
-
-  const rightPanel = (
-    <CompanionView
-      compact
-      state={assistant}
-      assessment={workspace.assessment}
-      language={prefs.language}
-      onSubmitQuestion={(q) => void handleAskQuestion(q)}
-      onSubmitVoice={(audio) => handleAskVoice(audio, true)}
-      onClearChat={handleClearChat}
-      onCopyText={handleCopyText}
-    />
-  );
+  const actions = useWorkspaceActions({
+    language: prefs.language,
+    profile: prefs.profile,
+    assessment: ws.workspace.assessment,
+    updatePrefs,
+    clearAssistant,
+    setToastMessage,
+    executeAssistantQuery: ws.executeAssistantQuery,
+  });
 
   return (
-    <>
-      <div className="sr-only" aria-live="polite" aria-atomic="true">
-        {workspace.announcement}
-      </div>
-
-      <NavigationShell
-        activeTab={activeTab}
-        onSelectTab={handleSelectTab}
-        city={activeCity}
-        onSelectCityPreset={(preset) => void loadCityTelemetry(preset, true)}
-        activeShape={workspace.activeShape}
-        theme={prefs.theme}
-        onToggleTheme={() =>
-          updatePrefs((prev) => ({
-            ...prev,
-            theme: prev.theme === 'light' ? 'dark' : 'light',
-          }))
-        }
-        language={prefs.language}
-        onToggleLanguage={() => {
-          stopSpeaking();
-          updatePrefs((prev) => ({
-            ...prev,
-            language: prev.language === 'en' ? 'hi' : 'en',
-          }));
-        }}
-        onOpenCitySheet={() => dispatchUi({ type: 'OPEN_SHEET', sheet: 'city' })}
-        onLocateMe={handleLocateMe}
-        isLocating={workspace.status === 'locating_city'}
-        updatedAtLabel={workspace.assessment?.updatedAtLabel ?? 'Live'}
-        sourceLabel={
-          workspace.assessment?.dataSourceLabel ?? 'Live local air check · Official India scale'
-        }
-        introVideoId={INTRO_VIDEO_ID}
-        onOpenVideoGuide={() => dispatchUi({ type: 'OPEN_SHEET', sheet: 'video' })}
-        rightPanel={activeTab !== 'companion' ? rightPanel : undefined}
-      >
-        {workspace.status === 'error' && !workspace.assessment ? (
-          <div className="rounded-[28px] bg-[var(--md-sys-color-error-container)] text-[var(--md-sys-color-on-error-container)] p-8 space-y-4">
-            <h1 className="m3e-section-heading">Unable to check air quality right now</h1>
-            <p className="m3e-body">{workspace.errorMessage}</p>
-            <ExpressiveButton
-              onClick={() => void loadCityTelemetry(DEFAULT_CITY, true)}
-              icon={<M3Icon name="refresh" size={18} />}
-            >
-              Retry Mumbai Air Check
-            </ExpressiveButton>
-          </div>
-        ) : null}
-
-        {activeTab === 'today' ? (
-          <TodayPulseView
-            assessment={workspace.assessment}
-            activeShape={workspace.activeShape}
-            isLoading={isLoading}
-            profile={prefs.profile}
-            onChangeProfile={(p) => {
-              updatePrefs((prev) => ({ ...prev, profile: p }));
-              dispatchWorkspace({ type: 'SET_PROFILE', profile: p });
-            }}
-            language={prefs.language}
-            completedActionsCount={prefs.completedHackIds.length}
-            sharedCommuteTrips={prefs.sharedCommuteTrips}
-            onAskPrompt={(prompt) => void handleAskQuestion(prompt)}
-            onOpenWhySheet={() => dispatchUi({ type: 'OPEN_SHEET', sheet: 'why' })}
-            onOpenVoiceSheet={() => dispatchUi({ type: 'OPEN_SHEET', sheet: 'voice' })}
-            onNavigateIndoor={() => handleSelectTab('indoor')}
-            onOpenCompanion={() => handleSelectTab('companion')}
-            onCopyAdvisory={handleCopyAdvisory}
-            whatsAppHref={familyWhatsAppHref}
-            introVideoId={INTRO_VIDEO_ID}
-            onOpenVideoGuide={() => dispatchUi({ type: 'OPEN_SHEET', sheet: 'video' })}
-          />
-        ) : null}
-
-        {activeTab === 'indoor' && workspace.assessment ? (
-          <IndoorDefenseView
-            assessment={workspace.assessment}
-            language={prefs.language}
-            completedHackIds={prefs.completedHackIds}
-            onToggleHack={handleToggleHack}
-          />
-        ) : null}
-
-        {activeTab === 'companion' ? (
-          <CompanionView
-            state={assistant}
-            assessment={workspace.assessment}
-            language={prefs.language}
-            onSubmitQuestion={(q) => void handleAskQuestion(q)}
-            onSubmitVoice={(audio) => handleAskVoice(audio)}
-            onClearChat={handleClearChat}
-            onCopyText={handleCopyText}
-          />
-        ) : null}
-
-        {activeTab === 'impact' && workspace.assessment ? (
-          <ImpactLedgerView
-            assessment={workspace.assessment}
-            profile={prefs.profile}
-            language={prefs.language}
-            completedHackIds={prefs.completedHackIds}
-            onToggleHack={handleToggleHack}
-            sharedCommuteTrips={prefs.sharedCommuteTrips}
-            onChangeCommuteTrips={(d) =>
-              updatePrefs((prev) => ({
-                ...prev,
-                sharedCommuteTrips: Math.max(0, prev.sharedCommuteTrips + d),
-              }))
-            }
-          />
-        ) : null}
-      </NavigationShell>
-
-      <Toast message={toastMessage} onDismiss={() => setToastMessage(null)} />
-
-      <CitySelectorSheet
-        open={activeSheet === 'city'}
-        onClose={() => dispatchUi({ type: 'CLOSE_SHEET' })}
-        language={prefs.language}
-        activeCity={activeCity}
-        cityQuery={cityQuery}
-        onCityQueryChange={setCityQuery}
-        searchingCities={searchingCities}
-        searchResults={visibleSearchResults}
-        onSelectCity={(city) => void loadCityTelemetry(city, true)}
-      />
-
-      <PollutantBreakdownSheet
-        open={activeSheet === 'why'}
-        onClose={() => dispatchUi({ type: 'CLOSE_SHEET' })}
-        assessment={workspace.assessment}
-        language={prefs.language}
-      />
-
-      <IntroVideoSheet
-        open={activeSheet === 'video'}
-        onClose={() => dispatchUi({ type: 'CLOSE_SHEET' })}
-        videoId={INTRO_VIDEO_ID}
-        language={prefs.language}
-      />
-
-      <VoiceQuerySheet
-        open={activeSheet === 'voice'}
-        onClose={() => dispatchUi({ type: 'CLOSE_SHEET' })}
-        assessment={workspace.assessment}
-        language={prefs.language}
-        autoSpeak={prefs.autoSpeakVoice}
-        onToggleAutoSpeak={() =>
-          updatePrefs((prev) => ({
-            ...prev,
-            autoSpeakVoice: !prev.autoSpeakVoice,
-          }))
-        }
-        onSubmitAudio={(audio) => handleAskVoice(audio, true)}
-        onSubmitSuggestedText={(q) =>
-          executeAssistantQuery({
-            question: q,
-            autoSpeakReply: true,
-            stayOnCurrentView: true,
-          })
-        }
-      />
-    </>
+    <AppViewport
+      uiState={uiState}
+      dispatchUi={dispatchUi}
+      prefs={prefs}
+      updatePrefs={updatePrefs}
+      ws={ws}
+      actions={actions}
+      toastMessage={toastMessage}
+      onDismissToast={() => setToastMessage(null)}
+      onSelectTab={handleSelectTab}
+    />
   );
 }

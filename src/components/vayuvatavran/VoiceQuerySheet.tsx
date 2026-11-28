@@ -2,14 +2,13 @@
 
 import React, { useEffect, useState } from 'react';
 import type { AssistantTurn } from '@/machines/appStateMachine';
-import { MAX_VOICE_RECORDING_MS } from '@/utils/audioRecorder';
+import { getMessages } from '@/i18n/messages';
 import { getQuickFamilyPrompts } from '@/data/familyGuidanceContent';
 import { useVoiceCapture } from '@/hooks/useVoiceCapture';
 import type { AirQualityAssessment, LanguageCode, VoiceAudioPayload } from '@/types/airQuality';
 import { BottomSheet } from '@/components/m3e/Overlays';
-import { MorphingShape, LoadingIndicator } from '@/components/m3e/MorphingShape';
 import { PromptChip } from '@/components/m3e/Chips';
-import { M3Icon } from '@/components/m3e/M3Icon';
+import { VoiceRecordingStage } from '@/components/vayuvatavran/VoiceRecordingStage';
 import { VoiceReplyCard } from '@/components/vayuvatavran/VoiceReplyCard';
 import { stopSpeaking, useSpeechReader } from '@/utils/shareAndTts';
 
@@ -22,11 +21,6 @@ interface VoiceQuerySheetProps {
   readonly onToggleAutoSpeak: () => void;
   readonly onSubmitAudio: (audio: VoiceAudioPayload) => Promise<AssistantTurn | null>;
   readonly onSubmitSuggestedText: (question: string) => Promise<AssistantTurn | null>;
-}
-
-function formatTimer(ms: number): string {
-  const secs = Math.min(12, Math.floor(ms / 1000));
-  return `0:${secs.toString().padStart(2, '0')}`;
 }
 
 /**
@@ -43,7 +37,7 @@ export function VoiceQuerySheet({
   onSubmitAudio,
   onSubmitSuggestedText,
 }: VoiceQuerySheetProps): React.ReactElement | null {
-  const isHi = language === 'hi';
+  const msgs = getMessages(language);
   const [latestTurn, setLatestTurn] = useState<AssistantTurn | null>(null);
   const tts = useSpeechReader();
 
@@ -60,24 +54,12 @@ export function VoiceQuerySheet({
         setLatestTurn(turn);
         voice.markDone();
       } else {
-        voice.setVoiceError(
-          isHi
-            ? 'सवाल का उत्तर अभी नहीं मिल सका। कृपया दोबारा बोलें।'
-            : 'Could not get an answer right now. Please try speaking again.'
-        );
+        voice.setVoiceError(msgs.voice.answerFailedError);
       }
     },
   });
 
-  const {
-    voiceState,
-    startRecording,
-    stopAndSend,
-    cancelRecording,
-    resetVoice,
-    markAnalyzing,
-    markDone,
-  } = voice;
+  const { cancelRecording, resetVoice, markAnalyzing, markDone } = voice;
 
   useEffect(() => {
     if (!open) {
@@ -98,186 +80,26 @@ export function VoiceQuerySheet({
   }
 
   const starterQuestions = getQuickFamilyPrompts(language, 'voice');
-  const isRecording = voiceState.status === 'recording';
-  const isAnalyzing = voiceState.status === 'analyzing';
-
-  const morphShape = isRecording
-    ? 'Burst8'
-    : isAnalyzing
-    ? 'Cookie9Sided'
-    : voiceState.status === 'ready'
-    ? 'Flower'
-    : 'Circle';
 
   return (
     <BottomSheet
       open={open}
       onClose={onClose}
-      title={isHi ? 'अपनी भाषा में बोलकर पूछें' : 'Ask by Voice in Any Indian Language'}
-      subtitle={
-        isHi
-          ? 'हिंदी, इंग्लिश, Hinglish, मराठी, தமிழ், తెలుగు, বাংলা या गुजराती में सीधे सवाल पूछें'
-          : 'Speak naturally in Indian English, Hindi, Hinglish, Marathi, Tamil, Telugu, Bengali, or Punjabi'
-      }
+      title={msgs.voice.sheetTitle}
+      subtitle={msgs.voice.sheetSubtitle}
+      closeAriaLabel={msgs.common.closePanelAria}
     >
       <div className="space-y-5">
-        <div className="rounded-[26px] bg-[var(--md-sys-color-surface-container)] p-5 sm:p-6 flex flex-col items-center text-center gap-4">
-          {!isAnalyzing ? (
-            <button
-              type="button"
-              disabled={!assessment || voiceState.status === 'requesting_mic'}
-              onClick={() => {
-                if (isRecording) {
-                  void stopAndSend();
-                } else {
-                  void startRecording();
-                }
-              }}
-              aria-label={
-                isRecording
-                  ? isHi
-                    ? 'रिकॉर्डिंग रोकें और उत्तर पाएं'
-                    : 'Stop recording and get answer'
-                  : isHi
-                  ? 'बोलना शुरू करने के लिए टैप करें'
-                  : 'Tap to start speaking'
-              }
-              className="m3e-pressable cursor-pointer rounded-full focus:outline-none disabled:opacity-50"
-            >
-              <MorphingShape
-                shape={morphShape}
-                size={112}
-                fill={
-                  isRecording
-                    ? 'var(--md-sys-color-error)'
-                    : 'var(--md-sys-color-primary)'
-                }
-              >
-                <M3Icon
-                  name={isRecording ? 'stop' : 'mic'}
-                  filled
-                  size={40}
-                  className={
-                    isRecording
-                      ? 'text-[var(--md-sys-color-on-error)]'
-                      : 'text-[var(--md-sys-color-on-primary)]'
-                  }
-                />
-              </MorphingShape>
-            </button>
-          ) : (
-            <div className="h-[112px] flex items-center justify-center">
-              <LoadingIndicator size={64} label="Listening to your spoken question" />
-            </div>
-          )}
-
-          {voiceState.status === 'idle' || voiceState.status === 'requesting_mic' ? (
-            <div className="space-y-1">
-              <div className="m3e-card-heading">
-                {voiceState.status === 'requesting_mic'
-                  ? isHi
-                    ? 'माइक तैयार हो रहा है...'
-                    : 'Opening microphone...'
-                  : isHi
-                  ? 'बोलने के लिए माइक बटन दबाएं'
-                  : 'Tap the big microphone to speak'}
-              </div>
-              <p className="m3e-meta text-[var(--md-sys-color-on-surface-variant)]">
-                {isHi
-                  ? 'उदाहरण: "मेरा बेटा 5 साल का है, क्या शाम को पार्क जा सकता है?"'
-                  : 'Example: "Mera beta 5 saal ka hai, can he play outside this evening?"'}
-              </p>
-            </div>
-          ) : null}
-
-          {isRecording ? (
-            <div className="w-full max-w-sm space-y-3">
-              <div className="flex items-center justify-between text-xs font-bold">
-                <span className="inline-flex items-center gap-1.5 text-[var(--md-sys-color-error)]">
-                  <span className="w-2.5 h-2.5 rounded-full bg-[var(--md-sys-color-error)] animate-pulse" />
-                  {isHi ? 'सुन रहे हैं... बोलिए' : 'Listening... speak naturally'}
-                </span>
-                <span>
-                  {formatTimer(voiceState.elapsedMs)} / {formatTimer(MAX_VOICE_RECORDING_MS)}
-                </span>
-              </div>
-
-              <div className="w-full h-2.5 rounded-full bg-[var(--md-sys-color-surface-container-highest)] overflow-hidden">
-                <div
-                  className="h-full rounded-full bg-[var(--md-sys-color-primary)] transition-[width] duration-100"
-                  style={{ width: `${Math.max(12, Math.round(voiceState.liveLevel * 100))}%` }}
-                />
-              </div>
-
-              <div className="flex items-center justify-center gap-2.5 pt-1">
-                <button
-                  type="button"
-                  onClick={() => void stopAndSend()}
-                  className="m3e-pressable min-h-[48px] px-6 rounded-full bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] inline-flex items-center gap-2 text-sm font-bold cursor-pointer shadow-sm"
-                >
-                  <M3Icon name="check_circle" filled size={18} />
-                  <span>{isHi ? 'हो गया, उत्तर सुनें' : 'Done, Get Answer'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={cancelRecording}
-                  className="m3e-pressable min-h-[48px] px-4 rounded-full bg-[var(--md-sys-color-surface-container-high)] text-[var(--md-sys-color-on-surface)] text-sm font-semibold cursor-pointer"
-                >
-                  {isHi ? 'रद्द करें' : 'Cancel'}
-                </button>
-              </div>
-            </div>
-          ) : null}
-
-          {isAnalyzing ? (
-            <div className="space-y-1">
-              <div className="m3e-card-heading">
-                {isHi ? 'आपकी बात समझ रहे हैं...' : 'Listening & preparing family advice...'}
-              </div>
-              <p className="m3e-meta text-[var(--md-sys-color-on-surface-variant)]">
-                {assessment
-                  ? `${assessment.city.name} (${assessment.cpcb.aqi})`
-                  : 'VayuVatavran'}
-              </p>
-            </div>
-          ) : null}
-
-          {voiceState.status === 'silence_retry' ? (
-            <div className="rounded-2xl bg-[var(--md-sys-color-warning-container)] text-[var(--md-sys-color-on-warning-container)] px-4 py-3 text-sm space-y-2">
-              <div className="font-semibold">
-                {isHi
-                  ? 'आवाज़ साफ सुनाई नहीं दी। माइक के पास थोड़ा स्पष्ट बोलकर फिर कोशिश करें।'
-                  : 'We did not catch any speech. Tap the mic above and speak slightly closer.'}
-              </div>
-            </div>
-          ) : null}
-
-          {voiceState.status === 'error' && voiceState.errorMessage ? (
-            <div className="rounded-2xl bg-[var(--md-sys-color-error-container)] text-[var(--md-sys-color-on-error-container)] px-4 py-3 text-sm font-medium">
-              {voiceState.errorMessage}
-            </div>
-          ) : null}
-
-          <button
-            type="button"
-            role="switch"
-            aria-checked={autoSpeak}
-            onClick={onToggleAutoSpeak}
-            className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[var(--md-sys-color-surface-container-lowest)] text-xs font-semibold cursor-pointer"
-          >
-            <M3Icon
-              name={autoSpeak ? 'volume_up' : 'volume_off'}
-              filled
-              size={16}
-              className="text-[var(--md-sys-color-primary)]"
-            />
-            <span>
-              {isHi
-                ? `उत्तर अपने आप सुनाएं: ${autoSpeak ? 'चालू' : 'बंद'}`
-                : `Auto-read answer aloud: ${autoSpeak ? 'ON' : 'OFF'}`}
-            </span>
-          </button>
-        </div>
+        <VoiceRecordingStage
+          language={language}
+          assessment={assessment}
+          voiceState={voice.voiceState}
+          autoSpeak={autoSpeak}
+          onToggleAutoSpeak={onToggleAutoSpeak}
+          onStartRecording={() => void voice.startRecording()}
+          onStopAndSend={() => void voice.stopAndSend()}
+          onCancelRecording={cancelRecording}
+        />
 
         {latestTurn ? (
           <VoiceReplyCard
@@ -298,7 +120,7 @@ export function VoiceQuerySheet({
 
         <div className="space-y-2">
           <div className="m3e-meta font-semibold uppercase tracking-wider text-[var(--md-sys-color-on-surface-variant)]">
-            {isHi ? 'या सीधे एक सवाल चुनें' : 'Or tap a common question (zero typing)'}
+            {msgs.voice.startersHeading}
           </div>
           <div className="flex flex-wrap gap-2">
             {starterQuestions.map((q) => (

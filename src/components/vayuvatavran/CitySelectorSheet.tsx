@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { getMessages } from '@/i18n/messages';
 import type { CityLocation, LanguageCode } from '@/types/airQuality';
 import { INDIAN_CITY_PRESETS, getLandmarkCaption } from '@/data/indianCities';
 import { BottomSheet, SearchField } from '@/components/m3e/Overlays';
@@ -33,49 +34,40 @@ export function CitySelectorSheet({
   searchResults,
   onSelectCity,
 }: CitySelectorSheetProps): React.ReactElement {
-  const isHi = language === 'hi';
+  const msgs = getMessages(language);
 
   return (
     <BottomSheet
       open={open}
       onClose={onClose}
-      title={isHi ? 'अपना भारतीय शहर चुनें' : 'Pick any city or town in India'}
-      subtitle={
-        isHi
-          ? 'भारत के किसी भी शहर की ताजा हवा देखें'
-          : 'See today’s air quality and cleanest outdoor hours for your neighborhood'
-      }
+      title={msgs.sheets.cityTitle}
+      subtitle={msgs.sheets.citySubtitle}
+      closeAriaLabel={msgs.common.closePanelAria}
     >
       <div className="space-y-5">
         <SearchField
           value={cityQuery}
           onChange={onCityQueryChange}
-          placeholder={
-            isHi
-              ? 'शहर खोजें (उदा. दिल्ली, जयपुर, पटना...)'
-              : 'Search Indian city (e.g. Delhi, Jaipur, Patna...)'
-          }
+          placeholder={msgs.sheets.citySearchPlaceholder}
           ariaLabel="Search Indian cities"
         />
 
         {searchingCities ? (
           <p className="m3e-meta text-[var(--md-sys-color-on-surface-variant)]">
-            Searching Indian cities...
+            {msgs.sheets.searchingText}
           </p>
         ) : null}
 
         {!searchingCities && cityQuery.trim().length >= 2 && searchResults.length === 0 ? (
           <p className="m3e-meta text-[var(--md-sys-color-on-surface-variant)]">
-            {isHi
-              ? 'भारत में कोई मिलता हुआ शहर नहीं मिला।'
-              : 'No matching Indian city found. Try another spelling or pick below.'}
+            {msgs.sheets.noCityFound}
           </p>
         ) : null}
 
         {searchResults.length > 0 ? (
           <div className="space-y-2">
             <div className="m3e-meta font-semibold uppercase tracking-wider text-[var(--md-sys-color-on-surface-variant)]">
-              Indian Cities Found
+              {msgs.sheets.citiesFoundTitle}
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {searchResults.map((c) => (
@@ -107,7 +99,7 @@ export function CitySelectorSheet({
 
         <div className="space-y-2">
           <div className="m3e-meta font-semibold uppercase tracking-wider text-[var(--md-sys-color-on-surface-variant)]">
-            {isHi ? 'प्रमुख भारतीय शहर और राज्य' : 'Popular Indian Cities & States'}
+            {msgs.sheets.popularCitiesTitle}
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             {INDIAN_CITY_PRESETS.map((preset) => {
@@ -131,7 +123,7 @@ export function CitySelectorSheet({
                   </div>
                   <div className="min-w-0">
                     <div className="text-sm font-semibold truncate">
-                      {isHi ? preset.hindiName : preset.name}
+                      {language === 'hi' ? preset.hindiName : preset.name}
                     </div>
                     <div className="text-xs opacity-80 truncate">{preset.state}</div>
                     <div className="text-[10px] opacity-70 truncate">

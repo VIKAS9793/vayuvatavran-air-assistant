@@ -291,3 +291,22 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* Semantic WhatsApp Brand, Illustration Frame & CPCB Category Swatch Tokens */
+:root {
+  --md-sys-color-whatsapp: #1b7a43;
+  --md-sys-color-whatsapp-tint: rgba(27, 122, 67, 0.14);
+  --md-sys-color-on-whatsapp-dark: #79da9f;
+  --md-sys-color-illustration-frame: #faf8f5;
+  --aqi-swatch-good: #146c43;
+  --aqi-swatch-satisfactory: #2f6b20;
+  --aqi-swatch-moderate: #825500;
+  --aqi-swatch-poor: #b34900;
+  --aqi-swatch-very-poor: #ba1a1a;
+  --aqi-swatch-severe: #7a146b;
+}
+
+[data-theme='dark'],
+.dark {
+  --md-sys-color-illustration-frame: #2a272b;
+}

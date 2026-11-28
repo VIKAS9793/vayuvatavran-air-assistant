@@ -18,7 +18,7 @@ interface Breakpoint {
  * Official Central Pollution Control Board (CPCB) India NAQI Breakpoints
  * Units: PM2.5, PM10, NO2, SO2, O3 in ug/m3; CO in mg/m3.
  */
-export const CPCB_BREAKPOINTS: Record<PollutantKey, readonly Breakpoint[]> = {
+const CPCB_BREAKPOINTS: Record<PollutantKey, readonly Breakpoint[]> = {
   pm25: [
     { cLow: 0, cHigh: 30, iLow: 0, iHigh: 50 },
     { cLow: 30, cHigh: 60, iLow: 51, iHigh: 100 },
@@ -178,7 +178,11 @@ export function getBandForAqi(aqi: number): BandMetadata {
       return meta;
     }
   }
-  return CPCB_BAND_META[CPCB_BAND_META.length - 1]!;
+  const fallback = CPCB_BAND_META[CPCB_BAND_META.length - 1];
+  if (!fallback) {
+    throw new Error('CPCB band metadata table is empty.');
+  }
+  return fallback;
 }
 
 const POLLUTANT_LABELS: Record<PollutantKey, { label: string; unit: string }> = {
@@ -190,6 +194,9 @@ const POLLUTANT_LABELS: Record<PollutantKey, { label: string; unit: string }> = 
   o3: { label: 'Ground Ozone (O3)', unit: 'µg/m³' },
 };
 
+/**
+ * Computes CPCB NAQI sub-indices, dominant pollutant, category band, and M3E emblem shape.
+ */
 export function calculateCpcbAqi(readings: PollutantReadings): CpcbAqiResult {
   const values: Record<PollutantKey, number> = {
     pm25: readings.pm25,
@@ -208,7 +215,10 @@ export function calculateCpcbAqi(readings: PollutantReadings): CpcbAqiResult {
     subIndex: computeSubIndex(key, values[key]),
   }));
 
-  let dominant = subIndices[0]!;
+  let dominant = subIndices[0];
+  if (!dominant) {
+    throw new Error('No pollutant sub-indices were calculated.');
+  }
   for (const item of subIndices) {
     if (item.subIndex > dominant.subIndex) {
       dominant = item;

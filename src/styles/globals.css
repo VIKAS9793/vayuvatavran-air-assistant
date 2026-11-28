@@ -228,3 +228,7 @@
     transform: none !important;
   }
 }
+
+.m3e-illustration-frame {
+  background-color: var(--md-sys-color-illustration-frame);
+}

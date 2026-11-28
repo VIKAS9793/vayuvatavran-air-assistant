@@ -5,8 +5,8 @@ import {
 } from '@/types/airQuality';
 
 export const MAX_VOICE_RECORDING_MS = 12_000;
-export const MIN_VOICE_RECORDING_MS = 650;
-export const MIN_SPEECH_RMS_THRESHOLD = 0.004;
+const MIN_VOICE_RECORDING_MS = 650;
+const MIN_SPEECH_RMS_THRESHOLD = 0.004;
 export const MAX_AUDIO_DECODED_BYTES = 350 * 1024;
 
 const PREFERRED_RECORDING_MIMES = [
@@ -34,7 +34,7 @@ export function isVoiceRecordingSupported(): boolean {
   );
 }
 
-export function pickSupportedRecorderMime(): string | undefined {
+function pickSupportedRecorderMime(): string | undefined {
   if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') {
     return undefined;
   }
@@ -62,56 +62,26 @@ async function blobToBase64(blob: Blob): Promise<string> {
   });
 }
 
-export interface ActiveVoiceSession {
-  readonly stopAndExport: () => Promise<
-    | { ok: true; audio: VoiceAudioPayload }
-    | { ok: false; reason: 'silence' | 'too_large' | 'unsupported'; message: string }
-  >;
-  readonly cancel: () => void;
-}
-
-/**
- * Starts a bounded low-bitrate microphone capture session with live RMS energy monitoring
- * so muted/accidental taps never consume API free-tier quota.
- */
-export async function startVoiceRecordingSession(callbacks: {
-  readonly onTick: (elapsedMs: number, rms: number) => void;
-  readonly onAutoTimeout: () => void;
-}): Promise<ActiveVoiceSession> {
-  if (!isVoiceRecordingSupported()) {
-    throw new Error('Microphone recording is not supported in this browser.');
-  }
-
-  const stream = await navigator.mediaDevices.getUserMedia({
-    audio: {
-      channelCount: 1,
-      echoCancellation: true,
-      noiseSuppression: true,
-      autoGainControl: true,
-    },
-  });
-
-  const preferredMime = pickSupportedRecorderMime();
-  let recorder: MediaRecorder;
+function createBitrateRecorder(stream: MediaStream, preferredMime?: string): MediaRecorder {
   try {
-    recorder = preferredMime
-      ? new MediaRecorder(stream, {
-          mimeType: preferredMime,
-          audioBitsPerSecond: 24_000,
-        })
+    return preferredMime
+      ? new MediaRecorder(stream, { mimeType: preferredMime, audioBitsPerSecond: 24_000 })
       : new MediaRecorder(stream, { audioBitsPerSecond: 24_000 });
   } catch {
-    recorder = preferredMime ? new MediaRecorder(stream, { mimeType: preferredMime }) : new MediaRecorder(stream);
+    return preferredMime ? new MediaRecorder(stream, { mimeType: preferredMime }) : new MediaRecorder(stream);
   }
+}
 
-  const chunks: Blob[] = [];
-  recorder.ondataavailable = (ev) => {
-    if (ev.data.size > 0) chunks.push(ev.data);
-  };
+interface RmsMeterHandle {
+  readonly sampleRms: () => number;
+  readonly close: () => void;
+}
 
+function attachRmsMeter(stream: MediaStream): RmsMeterHandle {
   let audioCtx: AudioContext | null = null;
   let analyser: AnalyserNode | null = null;
   let dataArray: Float32Array<ArrayBuffer> | null = null;
+
   try {
     const AudioCtx =
       window.AudioContext ||
@@ -128,6 +98,87 @@ export async function startVoiceRecordingSession(callbacks: {
     audioCtx = null;
   }
 
+  return {
+    sampleRms: () => {
+      if (!analyser || !dataArray) return 0.05;
+      analyser.getFloatTimeDomainData(dataArray);
+      let sum = 0;
+      for (const sample of dataArray) {
+        sum += sample * sample;
+      }
+      return Math.sqrt(sum / Math.max(1, dataArray.length));
+    },
+    close: () => {
+      if (audioCtx && audioCtx.state !== 'closed') {
+        void audioCtx.close().catch(() => {});
+      }
+    },
+  };
+}
+
+type VoiceExportResult =
+  | { ok: true; audio: VoiceAudioPayload }
+  | { ok: false; reason: 'silence' | 'too_large' | 'unsupported'; message: string };
+
+async function validateAndEncodeBlob(
+  blob: Blob,
+  durationMs: number,
+  finalRms: number,
+  preferredMime?: string
+): Promise<VoiceExportResult> {
+  if (isLikelySilentClip(durationMs, finalRms) || blob.size < 256) {
+    return {
+      ok: false,
+      reason: 'silence',
+      message: 'Did not hear speech clearly. Tap Speak and talk near your microphone.',
+    };
+  }
+  if (blob.size > MAX_AUDIO_DECODED_BYTES) {
+    return {
+      ok: false,
+      reason: 'too_large',
+      message: 'Voice clip exceeded 12 seconds. Please ask a shorter question.',
+    };
+  }
+
+  const normalizedMime = normalizeAudioMime(blob.type || preferredMime || 'audio/webm');
+  if (!normalizedMime) {
+    return { ok: false, reason: 'unsupported', message: 'Recorded audio format is not supported.' };
+  }
+
+  const dataBase64 = await blobToBase64(blob);
+  return { ok: true, audio: { mimeType: normalizedMime, dataBase64, durationMs } };
+}
+
+export interface ActiveVoiceSession {
+  readonly stopAndExport: () => Promise<VoiceExportResult>;
+  readonly cancel: () => void;
+}
+
+/**
+ * Starts a bounded low-bitrate microphone capture session with live RMS energy monitoring
+ * so muted/accidental taps never consume API free-tier quota.
+ */
+export async function startVoiceRecordingSession(callbacks: {
+  readonly onTick: (elapsedMs: number, rms: number) => void;
+  readonly onAutoTimeout: () => void;
+}): Promise<ActiveVoiceSession> {
+  if (!isVoiceRecordingSupported()) {
+    throw new Error('Microphone recording is not supported in this browser.');
+  }
+
+  const stream = await navigator.mediaDevices.getUserMedia({
+    audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+  });
+
+  const preferredMime = pickSupportedRecorderMime();
+  const recorder = createBitrateRecorder(stream, preferredMime);
+  const chunks: Blob[] = [];
+  recorder.ondataavailable = (ev) => {
+    if (ev.data.size > 0) chunks.push(ev.data);
+  };
+
+  const rmsMeter = attachRmsMeter(stream);
   const startedAt = Date.now();
   let peakRms = 0;
   let finished = false;
@@ -135,50 +186,31 @@ export async function startVoiceRecordingSession(callbacks: {
   const cleanupHardware = () => {
     clearInterval(tickTimer);
     clearTimeout(maxTimer);
-    for (const track of stream.getTracks()) {
-      track.stop();
-    }
-    if (audioCtx && audioCtx.state !== 'closed') {
-      void audioCtx.close().catch(() => {});
-    }
-  };
-
-  const sampleRms = (): number => {
-    if (!analyser || !dataArray) return 0.05; // graceful default if WebAudio unavailable
-    analyser.getFloatTimeDomainData(dataArray);
-    let sum = 0;
-    for (let i = 0; i < dataArray.length; i++) {
-      const sample = dataArray[i] ?? 0;
-      sum += sample * sample;
-    }
-    return Math.sqrt(sum / Math.max(1, dataArray.length));
+    for (const track of stream.getTracks()) track.stop();
+    rmsMeter.close();
   };
 
   const tickTimer = setInterval(() => {
     if (finished) return;
-    const elapsed = Date.now() - startedAt;
-    const rms = sampleRms();
+    const rms = rmsMeter.sampleRms();
     if (rms > peakRms) peakRms = rms;
-    callbacks.onTick(elapsed, rms);
+    callbacks.onTick(Date.now() - startedAt, rms);
   }, 110);
 
   const maxTimer = setTimeout(() => {
-    if (!finished) {
-      callbacks.onAutoTimeout();
-    }
+    if (!finished) callbacks.onAutoTimeout();
   }, MAX_VOICE_RECORDING_MS);
 
   recorder.start(250);
 
-  const stopPromise = (): Promise<Blob> =>
+  const awaitStoppedBlob = (): Promise<Blob> =>
     new Promise((resolve) => {
+      const mimeType = recorder.mimeType || preferredMime || 'audio/webm';
       if (recorder.state === 'inactive') {
-        resolve(new Blob(chunks, { type: recorder.mimeType || preferredMime || 'audio/webm' }));
+        resolve(new Blob(chunks, { type: mimeType }));
         return;
       }
-      recorder.onstop = () => {
-        resolve(new Blob(chunks, { type: recorder.mimeType || preferredMime || 'audio/webm' }));
-      };
+      recorder.onstop = () => resolve(new Blob(chunks, { type: mimeType }));
       recorder.stop();
     });
 
@@ -189,52 +221,20 @@ export async function startVoiceRecordingSession(callbacks: {
       }
       finished = true;
       const durationMs = Date.now() - startedAt;
-      const finalRms = Math.max(peakRms, sampleRms());
-      const blob = await stopPromise();
+      const finalRms = Math.max(peakRms, rmsMeter.sampleRms());
+      const blob = await awaitStoppedBlob();
       cleanupHardware();
-
-      if (isLikelySilentClip(durationMs, finalRms) || blob.size < 256) {
-        return {
-          ok: false,
-          reason: 'silence',
-          message: 'Did not hear speech clearly. Tap Speak and talk near your microphone.',
-        };
-      }
-
-      if (blob.size > MAX_AUDIO_DECODED_BYTES) {
-        return {
-          ok: false,
-          reason: 'too_large',
-          message: 'Voice clip exceeded 12 seconds. Please ask a shorter question.',
-        };
-      }
-
-      const normalizedMime = normalizeAudioMime(blob.type || preferredMime || 'audio/webm');
-      if (!normalizedMime) {
-        return {
-          ok: false,
-          reason: 'unsupported',
-          message: 'Recorded audio format is not supported.',
-        };
-      }
-
-      const dataBase64 = await blobToBase64(blob);
-      return {
-        ok: true,
-        audio: {
-          mimeType: normalizedMime,
-          dataBase64,
-          durationMs,
-        },
-      };
+      return validateAndEncodeBlob(blob, durationMs, finalRms, preferredMime);
     },
     cancel: () => {
       if (finished) return;
       finished = true;
-      try {
-        if (recorder.state !== 'inactive') recorder.stop();
-      } catch {
-        // ignore
+      if (recorder.state !== 'inactive') {
+        try {
+          recorder.stop();
+        } catch {
+          // Ignore recorder stop errors when already closed
+        }
       }
       cleanupHardware();
     },

@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useReducer, useRef } from 'react';
+import { getMessages } from '@/i18n/messages';
 import {
   INITIAL_VOICE_STATE,
   voiceReducer,
@@ -33,7 +34,7 @@ export interface VoiceCaptureController {
 
 /**
  * Shared finite-state voice capture hook encapsulating MediaRecorder lifecycle,
- * silence/byte guardrails, auto-timeout submission, and bilingual error mapping.
+ * silence/byte guardrails, auto-timeout submission, and localized error mapping.
  */
 export function useVoiceCapture({
   language,
@@ -41,7 +42,7 @@ export function useVoiceCapture({
   onBeforeRecord,
   onAudioReady,
 }: UseVoiceCaptureOptions): VoiceCaptureController {
-  const isHi = language === 'hi';
+  const msgs = getMessages(language);
   const [voiceState, dispatchVoice] = useReducer(voiceReducer, INITIAL_VOICE_STATE);
   const sessionRef = useRef<ActiveVoiceSession | null>(null);
   const onAudioReadyRef = useRef(onAudioReady);
@@ -93,12 +94,7 @@ export function useVoiceCapture({
   const startRecording = useCallback(async () => {
     if (!canRecord) return;
     if (!isVoiceRecordingSupported()) {
-      dispatchVoice({
-        type: 'VOICE_ERROR',
-        message: isHi
-          ? 'इस ब्राउज़र में माइक रिकॉर्डिंग उपलब्ध नहीं है।'
-          : 'Microphone recording is unavailable in this browser.',
-      });
+      dispatchVoice({ type: 'VOICE_ERROR', message: msgs.voice.noMicSupportError });
       return;
     }
 
@@ -117,21 +113,14 @@ export function useVoiceCapture({
       sessionRef.current = session;
       dispatchVoice({ type: 'MIC_READY' });
     } catch (err) {
-      const raw = err instanceof Error ? err.message : '';
-      const denied =
-        raw.toLowerCase().includes('denied') || raw.toLowerCase().includes('permission');
+      const raw = err instanceof Error ? err.message.toLowerCase() : '';
+      const denied = raw.includes('denied') || raw.includes('permission');
       dispatchVoice({
         type: 'VOICE_ERROR',
-        message: denied
-          ? isHi
-            ? 'माइक की अनुमति बंद है। ब्राउज़र बार में माइक की अनुमति दें या नीचे सवाल चुनें।'
-            : 'Microphone permission was declined. Allow mic access in your browser or tap a quick question below.'
-          : isHi
-          ? 'माइक शुरू नहीं हो सका। कृपया माइक जांचें या नीचे सवाल चुनें।'
-          : 'Could not start microphone. Check your mic or tap a quick question below.',
+        message: denied ? msgs.voice.micDeniedError : msgs.voice.micStartError,
       });
     }
-  }, [canRecord, isHi, onBeforeRecord, stopAndSend]);
+  }, [canRecord, msgs.voice, onBeforeRecord, stopAndSend]);
 
   useEffect(() => {
     return () => {

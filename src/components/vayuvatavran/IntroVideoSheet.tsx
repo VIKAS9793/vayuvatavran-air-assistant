@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { getMessages } from '@/i18n/messages';
 import { BottomSheet } from '@/components/m3e/Overlays';
 import type { LanguageCode } from '@/types/airQuality';
 
@@ -21,18 +22,15 @@ export function IntroVideoSheet({
   language,
 }: IntroVideoSheetProps): React.ReactElement | null {
   if (!videoId) return null;
-  const isHi = language === 'hi';
+  const msgs = getMessages(language);
 
   return (
     <BottomSheet
       open={open}
       onClose={onClose}
-      title={isHi ? 'VayuVatavran डेमो गाइड' : 'VayuVatavran Family Walkthrough'}
-      subtitle={
-        isHi
-          ? 'सुबह-शाम के स्मॉग से बचें और साफ हवा का सही समय जानें'
-          : 'See live air quality checks, Indian voice queries, and home air tips in action'
-      }
+      title={msgs.sheets.videoTitle}
+      subtitle={msgs.sheets.videoSubtitle}
+      closeAriaLabel={msgs.common.closePanelAria}
     >
       <div className="aspect-video w-full overflow-hidden rounded-[22px] bg-black shadow-md">
         <iframe

@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { getMessages } from '@/i18n/messages';
 import type { AirQualityAssessment, LanguageCode } from '@/types/airQuality';
 import { BottomSheet } from '@/components/m3e/Overlays';
 
@@ -20,13 +21,14 @@ export function PollutantBreakdownSheet({
   assessment,
   language,
 }: PollutantBreakdownSheetProps): React.ReactElement {
-  const isHi = language === 'hi';
+  const msgs = getMessages(language);
 
   return (
     <BottomSheet
       open={open}
       onClose={onClose}
-      title={isHi ? 'हवा में क्या मिला है' : 'What is in your air today'}
+      title={msgs.sheets.whyTitle}
+      closeAriaLabel={msgs.common.closePanelAria}
       subtitle={assessment?.dataSourceLabel}
     >
       {assessment ? (
@@ -42,15 +44,13 @@ export function PollutantBreakdownSheet({
                   {sub.concentration} <span className="text-xs font-normal">{sub.unit}</span>
                 </div>
                 <div className="text-xs font-semibold text-[var(--md-sys-color-primary)] mt-1">
-                  {isHi ? `स्तर: ${sub.subIndex}` : `Score: ${sub.subIndex}`}
+                  {msgs.sheets.whyScorePrefix(sub.subIndex)}
                 </div>
               </div>
             ))}
           </div>
           <p className="m3e-supporting text-[var(--md-sys-color-on-surface-variant)]">
-            {isHi
-              ? 'आपकी मुख्य वायु गुणवत्ता संख्या (0 से 500 के बीच) इन 6 कणों और गैसों में सबसे अधिक प्रभावित घटक से तय होती है।'
-              : 'Your overall Air Quality Index (0 to 500 on India’s official scale) reflects whichever dust or gas level is highest in your area right now.'}
+            {msgs.sheets.whyExplainer}
           </p>
         </div>
       ) : null}

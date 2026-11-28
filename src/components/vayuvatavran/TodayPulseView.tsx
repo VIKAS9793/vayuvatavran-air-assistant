@@ -2,23 +2,22 @@
 
 import React, { useRef } from 'react';
 import type {
-  ActionTriageItem,
   AirQualityAssessment,
   HouseholdProfileId,
   LanguageCode,
 } from '@/types/airQuality';
 import type { M3ShapeName } from '@/design/shapes';
+import { getMessages } from '@/i18n/messages';
 import { buildPersonalizedTriage, calculateHouseholdImpact } from '@/utils/impactMath';
 import { HOUSEHOLD_PROFILES, getQuickFamilyPrompts } from '@/data/familyGuidanceContent';
 import { ButtonGroup, type ButtonGroupOption } from '@/components/m3e/ButtonGroup';
-import { TonalCard, ExpandableCard } from '@/components/m3e/TonalCard';
-import { SpeechToggleButton } from '@/components/m3e/SpeechToggleButton';
+import { TonalCard } from '@/components/m3e/TonalCard';
 import { PromptChip } from '@/components/m3e/Chips';
 import { M3Icon } from '@/components/m3e/M3Icon';
-import { M3ExpressiveIllustration } from '@/components/m3e/M3ExpressiveIllustration';
 import { HeroAtmosphereCanvas } from '@/components/vayuvatavran/HeroAtmosphereCanvas';
 import { DiurnalCleanWindow } from '@/components/vayuvatavran/DiurnalCleanWindow';
-import { useSpeechReader } from '@/utils/shareAndTts';
+import { TriageStepGrid } from '@/components/vayuvatavran/TriageStepGrid';
+import { HouseholdImpactSummary } from '@/components/vayuvatavran/HouseholdImpactSummary';
 
 interface TodayPulseViewProps {
   readonly assessment: AirQualityAssessment | null;
@@ -40,17 +39,10 @@ interface TodayPulseViewProps {
   readonly onOpenVideoGuide?: () => void;
 }
 
-function renderTriageIcon(cat: ActionTriageItem['category']): React.ReactElement {
-  switch (cat) {
-    case 'outdoor':
-      return <M3Icon name="directions_walk" filled size={24} />;
-    case 'commute':
-      return <M3Icon name="directions_transit" filled size={24} />;
-    case 'home':
-      return <M3Icon name="home" filled size={24} />;
-  }
-}
-
+/**
+ * Primary Today Pulse view uniting live hero telemetry, family profile selection,
+ * 24-hour clean-air forecast, 3-step action plan, and parent starter questions.
+ */
 export function TodayPulseView({
   assessment,
   activeShape,
@@ -70,18 +62,13 @@ export function TodayPulseView({
   introVideoId,
   onOpenVideoGuide,
 }: TodayPulseViewProps): React.ReactElement {
-  const isHi = language === 'hi';
+  const msgs = getMessages(language);
   const windowRef = useRef<HTMLDivElement>(null);
-  const tts = useSpeechReader();
-
-  const jumpToWindow = () => {
-    windowRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  };
 
   const profileOptions: readonly ButtonGroupOption<HouseholdProfileId>[] = HOUSEHOLD_PROFILES.map(
     (item) => ({
       id: item.id,
-      label: isHi ? item.hiLabel : item.enLabel,
+      label: language === 'hi' ? item.hiLabel : item.enLabel,
       icon: <M3Icon name={item.iconName} filled={profile === item.id} size={18} />,
     })
   );
@@ -107,7 +94,7 @@ export function TodayPulseView({
         language={language}
         onOpenWhySheet={onOpenWhySheet}
         onOpenVoiceSheet={onOpenVoiceSheet}
-        onJumpToWindow={jumpToWindow}
+        onJumpToWindow={() => windowRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
         onOpenCompanion={onOpenCompanion}
         onCopyAdvisory={onCopyAdvisory}
         whatsAppHref={whatsAppHref}
@@ -115,14 +102,11 @@ export function TodayPulseView({
         onOpenVideoGuide={onOpenVideoGuide}
       />
 
-      {/* Household Personalization Selector */}
       <section aria-label="Who is in your household" className="space-y-2.5">
         <div className="flex items-center justify-between gap-2 px-1">
-          <h2 className="m3e-card-heading">
-            {isHi ? 'आप किसके लिए देख रहे हैं?' : 'Who are you planning for today?'}
-          </h2>
+          <h2 className="m3e-card-heading">{msgs.today.planningTitle}</h2>
           <span className="m3e-meta text-[var(--md-sys-color-on-surface-variant)]">
-            {isHi ? 'तुरंत अपडेट' : 'Updates tips live'}
+            {msgs.today.liveUpdatesHint}
           </span>
         </div>
         <ButtonGroup
@@ -133,176 +117,46 @@ export function TodayPulseView({
         />
       </section>
 
-      {/* Big Visual 24-Hour Air Forecast */}
       {assessment ? (
         <div ref={windowRef}>
           <DiurnalCleanWindow assessment={assessment} language={language} />
         </div>
       ) : null}
 
-      {/* 3-Card Household Action Plan + Clear Everyday Impact */}
       {assessment && impact ? (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-          <div className="lg:col-span-8 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-              <h2 className="m3e-section-heading">
-                {isHi ? 'आज के 3 आसान कदम' : 'Today’s 3 easy steps for your family'}
-              </h2>
-              <div className="flex items-center gap-2">
-                {tts.supported ? (
-                  <SpeechToggleButton
-                    active={tts.activeId === 'today-steps'}
-                    onToggle={() => {
-                      const stepsText = triage
-                        .map((item, i) =>
-                          isHi
-                            ? `कदम ${i + 1}: ${item.hindiTitle}। ${item.hindiSummary}`
-                            : `Step ${i + 1}: ${item.title}. ${item.summary}`
-                        )
-                        .join(' ');
-                      tts.toggleSpeak('today-steps', stepsText, language);
-                    }}
-                    listenLabel={isHi ? 'सुनें' : 'Listen'}
-                    stopLabel={isHi ? 'रोकें' : 'Stop'}
-                    className="px-3 py-1.5 text-xs sm:text-sm"
-                  />
-                ) : null}
-                <button
-                  type="button"
-                  onClick={onNavigateIndoor}
-                  className="m3e-pressable inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[var(--md-sys-color-secondary-container)] text-[var(--md-sys-color-on-secondary-container)] text-xs sm:text-sm font-semibold cursor-pointer"
-                >
-                  <span>{isHi ? 'घर के उपाय' : 'Home Tips'}</span>
-                  <M3Icon name="arrow_forward" size={16} />
-                </button>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              {triage.map((item) => (
-                <TonalCard
-                  key={item.id}
-                  tone={item.tone}
-                  className="flex flex-col justify-between gap-4 !p-5"
-                >
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="w-11 h-11 rounded-2xl bg-[var(--md-sys-color-surface-container-lowest)]/85 text-[var(--md-sys-color-on-surface)] flex items-center justify-center">
-                        {renderTriageIcon(item.category)}
-                      </span>
-                      <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[var(--md-sys-color-surface-container-lowest)]/85 text-[var(--md-sys-color-on-surface)]">
-                        {isHi ? item.hindiImpactBadge : item.impactBadge}
-                      </span>
-                    </div>
-
-                    {item.category === 'commute' ? (
-                      <M3ExpressiveIllustration
-                        src="/images/commute-metro-walk.jpg"
-                        alt="Masked Indian commuter walking toward an elevated Metro train away from road traffic"
-                        width={260}
-                        height={140}
-                        className="h-24 w-full"
-                        roundedClass="rounded-2xl"
-                      />
-                    ) : null}
-
-                    <h3 className="m3e-card-heading leading-snug">
-                      {isHi ? item.hindiTitle : item.title}
-                    </h3>
-                    <p className="m3e-supporting opacity-85">
-                      {isHi ? item.hindiSummary : item.summary}
-                    </p>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onAskPrompt(
-                        isHi
-                          ? `${item.hindiTitle}: इसके बारे में आसान तरीके से बताएं`
-                          : `How can my family follow this easily: ${item.title}`
-                      )
-                    }
-                    className="m3e-pressable self-start inline-flex items-center gap-1.5 text-xs font-bold underline-offset-4 hover:underline cursor-pointer"
-                  >
-                    <M3Icon name="auto_awesome" filled size={15} />
-                    <span>{isHi ? 'और सुझाव लें' : 'Get tailored steps'}</span>
-                  </button>
-                </TonalCard>
-              ))}
-            </div>
-          </div>
-
-          {/* Clear Everyday Why & Impact Card */}
-          <div className="lg:col-span-4 flex flex-col gap-4">
-            <TonalCard tone="surface" className="flex-1 flex flex-col justify-between gap-4 !p-6">
-              <div className="space-y-3">
-                <div className="inline-flex items-center gap-2 text-sm font-bold text-[var(--md-sys-color-primary)]">
-                  <M3Icon name="auto_awesome" filled size={18} />
-                  <span>{isHi ? 'इससे परिवार को क्या लाभ होगा' : 'How this helps your family'}</span>
-                </div>
-
-                <p className="m3e-supporting text-[var(--md-sys-color-on-surface-variant)]">
-                  {isHi
-                    ? `आज ${assessment.cpcb.dominantLabel} का असर ज्यादा है। ऊपर दिए आसान बदलाव अपनाने से परिवार करीब ${impact.exposureReductionPct}% कम गंदी हवा सांस में लेगा और हर यात्रा में लगभग ${impact.commuteCo2SavedKg} kg धुआं बचेगा।`
-                    : `Today's main concern is ${assessment.cpcb.dominantLabel.toLowerCase()} (Air Index ${assessment.cpcb.aqi}). Following these 3 steps can lower the dusty air your family breathes by roughly ${impact.exposureReductionPct}% and prevent about ${impact.commuteCo2SavedKg} kg of vehicle pollution per commute.`}
-                </p>
-
-                <ExpandableCard
-                  title={isHi ? 'यह अनुमान कैसे निकला?' : 'How we work this out'}
-                  subtitle={isHi ? 'सरल विवरण देखें' : 'Simple explanation'}
-                  tone="surface-high"
-                  icon={<M3Icon name="verified_user" filled size={20} className="text-[var(--md-sys-color-secondary)]" />}
-                >
-                  <ul className="space-y-2 m3e-meta text-[var(--md-sys-color-on-surface-variant)] list-disc pl-4">
-                    <li>{assessment.dataSourceLabel}</li>
-                    {impact.assumptions.map((a) => (
-                      <li key={a}>{a}</li>
-                    ))}
-                  </ul>
-                </ExpandableCard>
-              </div>
-
-              <div className="flex items-center gap-2 text-xs text-[var(--md-sys-color-on-surface-variant)] pt-2 border-t border-[var(--md-sys-color-outline-variant)]/40">
-                <M3Icon name="info" size={16} className="shrink-0" />
-                <span>
-                  {isHi
-                    ? 'यह दैनिक सुरक्षा सलाह है, डॉक्टर की सलाह का विकल्प नहीं।'
-                    : 'Helpful everyday guidance, not a substitute for a doctor.'}
-                </span>
-              </div>
-            </TonalCard>
-          </div>
+          <TriageStepGrid
+            triage={triage}
+            language={language}
+            onAskPrompt={onAskPrompt}
+            onNavigateIndoor={onNavigateIndoor}
+          />
+          <HouseholdImpactSummary
+            assessment={assessment}
+            impact={impact}
+            language={language}
+          />
         </div>
       ) : null}
 
-      {/* Inline Family Prompt Starters */}
       <TonalCard tone="surface-low" className="!p-5 sm:!p-6 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 font-semibold">
             <M3Icon name="auto_awesome" filled size={20} className="text-[var(--md-sys-color-primary)]" />
-            <span>
-              {isHi
-                ? 'तुरंत सवाल पूछें'
-                : 'Quick questions parents ask'}
-            </span>
+            <span>{msgs.today.quickStartersTitle}</span>
           </div>
           <button
             type="button"
             onClick={onOpenCompanion}
             className="text-xs font-semibold text-[var(--md-sys-color-primary)] hover:underline cursor-pointer"
           >
-            {isHi ? 'पूरा सहायक खोलें →' : 'Open full assistant →'}
+            {msgs.today.openFullAssistant}
           </button>
         </div>
 
         <div className="flex flex-wrap gap-2.5">
           {quickPrompts.map((prompt) => (
-            <PromptChip
-              key={prompt}
-              label={prompt}
-              onClick={() => onAskPrompt(prompt)}
-            />
+            <PromptChip key={prompt} label={prompt} onClick={() => onAskPrompt(prompt)} />
           ))}
         </div>
       </TonalCard>

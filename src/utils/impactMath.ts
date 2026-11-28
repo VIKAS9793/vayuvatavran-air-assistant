@@ -5,6 +5,93 @@ import type {
   ImpactMathEstimate,
 } from '@/types/airQuality';
 
+interface OutdoorTriageCopy {
+  readonly title: string;
+  readonly hi: string;
+  readonly summary: string;
+  readonly hindiSummary: string;
+}
+
+function getKidsTriage(assessment: AirQualityAssessment, isHighSmog: boolean, isModerate: boolean): OutdoorTriageCopy {
+  const { cpcb, bestWindow } = assessment;
+  let title = 'Outdoor park time is safe today';
+  if (isHighSmog) title = 'Keep children’s games indoors today';
+  else if (isModerate) title = `Plan outdoor play for ${bestWindow.startHourLabel}-${bestWindow.endHourLabel}`;
+
+  return {
+    title,
+    hi: isHighSmog
+      ? 'आज बच्चों का खेल घर के अंदर रखें'
+      : `बच्चों को ${bestWindow.startHourLabel}-${bestWindow.endHourLabel} के बीच ही बाहर भेजें`,
+    summary: isHighSmog
+      ? `Today’s air score (${cpcb.aqi}, ${cpcb.label}) can irritate growing lungs during active running. Pick indoor games.`
+      : `Air is noticeably fresher between ${bestWindow.startHourLabel} and ${bestWindow.endHourLabel}.`,
+    hindiSummary: isHighSmog
+      ? `आज वायु स्तर (${cpcb.aqi}, ${cpcb.hindiLabel}) तेज भागदौड़ में बच्चों की सांस पर असर डाल सकता है। घर के अंदर खेलें।`
+      : `${bestWindow.startHourLabel} से ${bestWindow.endHourLabel} के बीच हवा तुलनात्मक रूप से ज्यादा साफ रहती है।`,
+  };
+}
+
+function getAsthmaTriage(assessment: AirQualityAssessment, isHighSmog: boolean): OutdoorTriageCopy {
+  const { cpcb } = assessment;
+  return {
+    title: isHighSmog ? 'Skip outdoor workouts; keep inhaler handy' : 'Do light errands only in cleaner hours',
+    hi: isHighSmog ? 'बाहर व्यायाम न करें; इनहेलर साथ रखें' : 'केवल साफ हवा के समय हल्के काम करें',
+    summary: isHighSmog
+      ? `Higher ${cpcb.dominantLabel.toLowerCase()} today can trigger tightness. Wear a snug N95 mask if you must step out.`
+      : 'Avoid standing near busy traffic signals during chilly morning and evening rush hours.',
+    hindiSummary: isHighSmog
+      ? 'आज धूल व धुंध सीने में जकड़न बढ़ा सकती है। बाहर जाना जरूरी हो तो फिटेड N95 मास्क पहनें।'
+      : 'सुबह और शाम के ट्रैफिक पीक समय में भीड़भाड़ वाले चौराहों से बचें।',
+  };
+}
+
+function getElderlyTriage(assessment: AirQualityAssessment, isHighSmog: boolean): OutdoorTriageCopy {
+  const { bestWindow } = assessment;
+  return {
+    title: isHighSmog ? 'Skip early morning walks; stretch inside' : `Move daily walk to ${bestWindow.startHourLabel}`,
+    hi: isHighSmog ? 'सुबह की सैर टालें; घर के भीतर हल्का व्यायाम करें' : `टहलने का समय बदलकर ${bestWindow.startHourLabel} करें`,
+    summary: isHighSmog
+      ? 'Cooler air traps smoke and dust near ground level. Stretch at home or wait for cleaner hours.'
+      : `Choosing today’s cleanest hours cuts dusty air breathed by around ${bestWindow.exposureReductionPct}%.`,
+    hindiSummary: isHighSmog
+      ? 'सुबह-शाम ठंडी हवा में धुआं जमीन के करीब अटक जाता है। घर के अंदर हल्का योग करें या साफ समय का इंतजार करें।'
+      : `सबसे साफ समय में टहलने से गंदी हवा का असर करीब ${bestWindow.exposureReductionPct}% कम हो जाता है।`,
+  };
+}
+
+function getCommuterTriage(assessment: AirQualityAssessment, isHighSmog: boolean): OutdoorTriageCopy {
+  const { bestWindow } = assessment;
+  return {
+    title: isHighSmog ? 'Wear a snug N95 mask on road stretches' : 'Travel outside 6-9 AM and 7-10 PM haze',
+    hi: isHighSmog ? 'सड़क यात्रा में फिटेड N95 मास्क पहनें' : 'सुबह/शाम पीक स्मॉग के बाहर यात्रा करें',
+    summary: isHighSmog
+      ? 'Traffic junctions trap extra exhaust fumes; a snug N95 mask filters fine street dust effectively.'
+      : `Roads feel easiest to breathe around ${bestWindow.startHourLabel}-${bestWindow.endHourLabel}.`,
+    hindiSummary: isHighSmog
+      ? 'ट्रैफिक जाम में गाड़ियों का धुआं ज्यादा रहता है; फिटेड N95 मास्क बारीक धूल से बचाता है।'
+      : `${bestWindow.startHourLabel}-${bestWindow.endHourLabel} के आसपास सड़कों पर सांस लेना अपेक्षाकृत आसान रहता है।`,
+  };
+}
+
+function getGeneralTriage(assessment: AirQualityAssessment, isHighSmog: boolean, isModerate: boolean): OutdoorTriageCopy {
+  const { cpcb, bestWindow } = assessment;
+  let title = 'Great hours ahead for outdoor plans';
+  if (isHighSmog) title = 'Move heavy exercise indoors today';
+  else if (isModerate) title = `Step out between ${bestWindow.startHourLabel} and ${bestWindow.endHourLabel}`;
+
+  return {
+    title,
+    hi: isHighSmog ? 'आज कठिन व्यायाम घर के अंदर करें' : `${bestWindow.startHourLabel}-${bestWindow.endHourLabel} के बीच बाहर निकलें`,
+    summary: isHighSmog
+      ? `Air quality is ${cpcb.label} (${cpcb.aqi}): keeping strenuous workouts indoors gives your lungs a real break.`
+      : `Fresher breeze around ${bestWindow.startHourLabel}-${bestWindow.endHourLabel} brings cleaner air.`,
+    hindiSummary: isHighSmog
+      ? `वायु स्तर ${cpcb.hindiLabel} (${cpcb.aqi}) है: भारी कसरत घर के भीतर करने से फेफड़ों को आराम मिलता है।`
+      : `${bestWindow.startHourLabel}-${bestWindow.endHourLabel} के बीच चलती हवा वातावरण को ज्यादा साफ रखती है।`,
+  };
+}
+
 /**
  * Habit-based clean-air and emission savings estimator.
  * Computed in deterministic code so numbers remain transparent and consistent.
@@ -21,23 +108,17 @@ export function calculateHouseholdImpact(
     assessment.bestWindow.exposureReductionPct / 100
   );
 
-  // Shifting 1 hr of outdoor play or exercise to indoor/cleaner hours avoids (1.5 m3 * pm25 * reduction)
   const activityReductionUg =
     completedActionsCount > 0 ? 1.5 * pm25 * windowSavingsFraction : 0;
 
-  // Closing smoky windows, damp mopping, and using kitchen exhaust lower indoor dust entry ~68% -> ~42%
-  const indoorHours = profile === 'kids' || profile === 'elderly' || profile === 'asthma' ? 10 : 8;
+  const isSensitive = profile === 'kids' || profile === 'elderly' || profile === 'asthma';
+  const indoorHours = isSensitive ? 10 : 8;
   const indoorMitigationUg =
     completedActionsCount >= 2 ? 0.45 * indoorHours * pm25 * (0.68 - 0.42) : 0;
 
   const totalUgSaved = Math.round(activityReductionUg + indoorMitigationUg);
   const baselineDailyDoseUg = Math.max(1, 10.8 * pm25 * 0.68 + 1.5 * pm25);
-  const reductionPct = Math.min(
-    65,
-    Math.round((totalUgSaved / baselineDailyDoseUg) * 100)
-  );
-
-  // Average 12 km city ride: private car (~180 g CO2/km) vs Metro/bus (~40 g CO2/km) saves ~1.68 kg CO2
+  const reductionPct = Math.min(65, Math.round((totalUgSaved / baselineDailyDoseUg) * 100));
   const commuteCo2SavedKg = Number((Math.max(0, sharedCommuteTrips) * 1.68).toFixed(1));
 
   return {
@@ -52,6 +133,9 @@ export function calculateHouseholdImpact(
   };
 }
 
+/**
+ * Produces 3 context-aware daily family action steps tailored to city NAQI and household profile.
+ */
 export function buildPersonalizedTriage(
   assessment: AirQualityAssessment,
   profile: HouseholdProfileId
@@ -60,79 +144,15 @@ export function buildPersonalizedTriage(
   const isHighSmog = cpcb.aqi >= 201;
   const isModerate = cpcb.aqi >= 101 && cpcb.aqi < 201;
 
-  const outdoorByProfile: Record<
-    HouseholdProfileId,
-    { title: string; hi: string; summary: string; hindiSummary: string }
-  > = {
-    kids: {
-      title: isHighSmog
-        ? 'Keep children’s games indoors today'
-        : isModerate
-        ? `Plan outdoor play for ${bestWindow.startHourLabel}-${bestWindow.endHourLabel}`
-        : 'Outdoor park time is safe today',
-      hi: isHighSmog
-        ? 'आज बच्चों का खेल घर के अंदर रखें'
-        : `बच्चों को ${bestWindow.startHourLabel}-${bestWindow.endHourLabel} के बीच ही बाहर भेजें`,
-      summary: isHighSmog
-        ? `Today’s air score (${cpcb.aqi}, ${cpcb.label}) can irritate growing lungs during active running. Pick indoor games.`
-        : `Air is noticeably fresher between ${bestWindow.startHourLabel} and ${bestWindow.endHourLabel}.`,
-      hindiSummary: isHighSmog
-        ? `आज वायु स्तर (${cpcb.aqi}, ${cpcb.hindiLabel}) तेज भागदौड़ में बच्चों की सांस पर असर डाल सकता है। घर के अंदर खेलें।`
-        : `${bestWindow.startHourLabel} से ${bestWindow.endHourLabel} के बीच हवा तुलनात्मक रूप से ज्यादा साफ रहती है।`,
-    },
-    asthma: {
-      title: isHighSmog
-        ? 'Skip outdoor workouts; keep inhaler handy'
-        : 'Do light errands only in cleaner hours',
-      hi: isHighSmog ? 'बाहर व्यायाम न करें; इनहेलर साथ रखें' : 'केवल साफ हवा के समय हल्के काम करें',
-      summary: isHighSmog
-        ? `Higher ${cpcb.dominantLabel.toLowerCase()} today can trigger tightness. Wear a snug N95 mask if you must step out.`
-        : 'Avoid standing near busy traffic signals during chilly morning and evening rush hours.',
-      hindiSummary: isHighSmog
-        ? 'आज धूल व धुंध सीने में जकड़न बढ़ा सकती है। बाहर जाना जरूरी हो तो फिटेड N95 मास्क पहनें।'
-        : 'सुबह और शाम के ट्रैफिक पीक समय में भीड़भाड़ वाले चौराहों से बचें।',
-    },
-    elderly: {
-      title: isHighSmog
-        ? 'Skip early morning walks; stretch inside'
-        : `Move daily walk to ${bestWindow.startHourLabel}`,
-      hi: isHighSmog ? 'सुबह की सैर टालें; घर के भीतर हल्का व्यायाम करें' : `टहलने का समय बदलकर ${bestWindow.startHourLabel} करें`,
-      summary: isHighSmog
-        ? 'Cooler air traps smoke and dust near ground level. Stretch at home or wait for cleaner hours.'
-        : `Choosing today’s cleanest hours cuts dusty air breathed by around ${bestWindow.exposureReductionPct}%.`,
-      hindiSummary: isHighSmog
-        ? 'सुबह-शाम ठंडी हवा में धुआं जमीन के करीब अटक जाता है। घर के अंदर हल्का योग करें या साफ समय का इंतजार करें।'
-        : `सबसे साफ समय में टहलने से गंदी हवा का असर करीब ${bestWindow.exposureReductionPct}% कम हो जाता है।`,
-    },
-    commuter: {
-      title: isHighSmog
-        ? 'Wear a snug N95 mask on road stretches'
-        : 'Travel outside 6-9 AM and 7-10 PM haze',
-      hi: isHighSmog ? 'सड़क यात्रा में फिटेड N95 मास्क पहनें' : 'सुबह/शाम पीक स्मॉग के बाहर यात्रा करें',
-      summary: isHighSmog
-        ? 'Traffic junctions trap extra exhaust fumes; a snug N95 mask filters fine street dust effectively.'
-        : `Roads feel easiest to breathe around ${bestWindow.startHourLabel}-${bestWindow.endHourLabel}.`,
-      hindiSummary: isHighSmog
-        ? 'ट्रैफिक जाम में गाड़ियों का धुआं ज्यादा रहता है; फिटेड N95 मास्क बारीक धूल से बचाता है।'
-        : `${bestWindow.startHourLabel}-${bestWindow.endHourLabel} के आसपास सड़कों पर सांस लेना अपेक्षाकृत आसान रहता है।`,
-    },
-    general: {
-      title: isHighSmog
-        ? 'Move heavy exercise indoors today'
-        : isModerate
-        ? `Step out between ${bestWindow.startHourLabel} and ${bestWindow.endHourLabel}`
-        : 'Great hours ahead for outdoor plans',
-      hi: isHighSmog ? 'आज कठिन व्यायाम घर के अंदर करें' : `${bestWindow.startHourLabel}-${bestWindow.endHourLabel} के बीच बाहर निकलें`,
-      summary: isHighSmog
-        ? `Air quality is ${cpcb.label} (${cpcb.aqi}): keeping strenuous workouts indoors gives your lungs a real break.`
-        : `Fresher breeze around ${bestWindow.startHourLabel}-${bestWindow.endHourLabel} brings cleaner air.`,
-      hindiSummary: isHighSmog
-        ? `वायु स्तर ${cpcb.hindiLabel} (${cpcb.aqi}) है: भारी कसरत घर के भीतर करने से फेफड़ों को आराम मिलता है।`
-        : `${bestWindow.startHourLabel}-${bestWindow.endHourLabel} के बीच चलती हवा वातावरण को ज्यादा साफ रखती है।`,
-    },
+  const outdoorBuilders: Record<HouseholdProfileId, () => OutdoorTriageCopy> = {
+    kids: () => getKidsTriage(assessment, isHighSmog, isModerate),
+    asthma: () => getAsthmaTriage(assessment, isHighSmog),
+    elderly: () => getElderlyTriage(assessment, isHighSmog),
+    commuter: () => getCommuterTriage(assessment, isHighSmog),
+    general: () => getGeneralTriage(assessment, isHighSmog, isModerate),
   };
 
-  const outdoor = outdoorByProfile[profile];
+  const outdoor = outdoorBuilders[profile]();
 
   return [
     {
@@ -152,7 +172,9 @@ export function buildPersonalizedTriage(
       title: isHighSmog
         ? 'Combine errands; take Metro or shared ride'
         : 'Pick Metro, bus, or carpool for longer rides',
-      hindiTitle: isHighSmog ? 'अनावश्यक वाहन यात्रा रोकें; मेट्रो या शेयर राइड चुनें' : 'सार्वजनिक या साझा परिवहन चुनें',
+      hindiTitle: isHighSmog
+        ? 'अनावश्यक वाहन यात्रा रोकें; मेट्रो या शेयर राइड चुनें'
+        : 'सार्वजनिक या साझा परिवहन चुनें',
       summary:
         'Swapping one 12 km solo drive for Metro or bus saves about 1.68 kg of tailpipe pollution and cuts roadside smoke.',
       hindiSummary:

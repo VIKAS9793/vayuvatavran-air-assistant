@@ -1,34 +1,76 @@
 'use client';
 
-import React, { useEffect, useSyncExternalStore } from 'react';
-import { Mic, MicOff, Search, X } from 'lucide-react';
+import React, { useEffect, useRef } from 'react';
+import { Search, X } from 'lucide-react';
 
 interface BottomSheetProps {
   readonly open: boolean;
   readonly onClose: () => void;
   readonly title: string;
   readonly subtitle?: string;
+  readonly closeAriaLabel?: string;
   readonly children: React.ReactNode;
+}
+
+const FOCUSABLE_SELECTOR =
+  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+function trapDialogFocus(event: KeyboardEvent, container: HTMLElement | null): void {
+  if (event.key !== 'Tab' || !container) return;
+  const focusables = Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
+  const first = focusables[0];
+  const last = focusables[focusables.length - 1];
+  if (!first || !last) return;
+
+  if (event.shiftKey && document.activeElement === first) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
+  }
 }
 
 /**
  * Adaptive M3 Expressive Overlay:
  * Slides up as a spacious rounded sheet on mobile and centers as a rounded dialog on desktop.
+ * Enforces Tab focus trapping, body scroll lock, Escape dismissal, and trigger focus restoration.
  */
 export function BottomSheet({
   open,
   onClose,
   title,
   subtitle,
+  closeAriaLabel = 'Close panel',
   children,
 }: BottomSheetProps): React.ReactElement | null {
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+
   useEffect(() => {
-    if (!open) return;
+    if (!open) return undefined;
+
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    closeButtonRef.current?.focus();
+
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        onClose();
+        return;
+      }
+      trapDialogFocus(e, panelRef.current);
     };
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      document.body.style.overflow = prevOverflow;
+      previousFocusRef.current?.focus();
+    };
   }, [open, onClose]);
 
   if (!open) return null;
@@ -42,6 +84,7 @@ export function BottomSheet({
       onClick={onClose}
     >
       <div
+        ref={panelRef}
         className="w-full sm:max-w-xl max-h-[88vh] overflow-y-auto rounded-t-[32px] sm:rounded-[32px] bg-[var(--md-sys-color-surface-container-low)] text-[var(--md-sys-color-on-surface)] p-6 sm:p-7 shadow-2xl m3e-sheet-enter"
         onClick={(e) => e.stopPropagation()}
       >
@@ -56,9 +99,10 @@ export function BottomSheet({
             ) : null}
           </div>
           <button
+            ref={closeButtonRef}
             type="button"
             onClick={onClose}
-            aria-label="Close panel"
+            aria-label={closeAriaLabel}
             className="m3e-pressable w-11 h-11 rounded-full bg-[var(--md-sys-color-surface-container-high)] flex items-center justify-center cursor-pointer"
           >
             <X className="w-5 h-5" aria-hidden="true" />
@@ -109,120 +153,5 @@ export function SearchField({
         </button>
       ) : null}
     </div>
-  );
-}
-
-interface VoiceInputProps {
-  readonly onTranscript: (text: string) => void;
-  readonly languageCode: 'en' | 'hi';
-}
-
-interface SpeechRecognitionAlternativeLike {
-  readonly transcript: string;
-}
-
-interface SpeechRecognitionResultLike {
-  readonly [index: number]: SpeechRecognitionAlternativeLike | undefined;
-}
-
-interface SpeechRecognitionEventLike {
-  readonly results: {
-    readonly [index: number]: SpeechRecognitionResultLike | undefined;
-  };
-}
-
-interface SpeechRecognitionLike {
-  lang: string;
-  interimResults: boolean;
-  maxAlternatives: number;
-  onresult: ((ev: SpeechRecognitionEventLike) => void) | null;
-  onerror: (() => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
-}
-
-type SpeechCtor = new () => SpeechRecognitionLike;
-
-function subscribeNoop(): () => void {
-  return () => {};
-}
-
-function getSpeechSupportSnapshot(): boolean {
-  const win = window as unknown as {
-    SpeechRecognition?: SpeechCtor;
-    webkitSpeechRecognition?: SpeechCtor;
-  };
-  return Boolean(win.SpeechRecognition || win.webkitSpeechRecognition);
-}
-
-function getSpeechSupportServer(): boolean {
-  return true;
-}
-
-export function VoiceInput({
-  onTranscript,
-  languageCode,
-}: VoiceInputProps): React.ReactElement {
-  const [listening, setListening] = React.useState(false);
-  const supported = useSyncExternalStore(
-    subscribeNoop,
-    getSpeechSupportSnapshot,
-    getSpeechSupportServer
-  );
-
-  const handleToggle = () => {
-    const win = window as unknown as {
-      SpeechRecognition?: SpeechCtor;
-      webkitSpeechRecognition?: SpeechCtor;
-    };
-    const Ctor = win.SpeechRecognition ?? win.webkitSpeechRecognition;
-    if (!Ctor) {
-      return;
-    }
-
-    const recognition = new Ctor();
-    recognition.lang = languageCode === 'hi' ? 'hi-IN' : 'en-IN';
-    recognition.interimResults = false;
-    recognition.maxAlternatives = 1;
-
-    setListening(true);
-    recognition.onresult = (event) => {
-      const transcript = event.results[0]?.[0]?.transcript;
-      if (transcript) {
-        onTranscript(transcript);
-      }
-      setListening(false);
-    };
-    recognition.onerror = () => setListening(false);
-    recognition.onend = () => setListening(false);
-    recognition.start();
-  };
-
-  return (
-    <button
-      type="button"
-      onClick={handleToggle}
-      disabled={!supported}
-      aria-label={
-        !supported
-          ? 'Voice input not supported in this browser'
-          : listening
-          ? 'Listening for voice query'
-          : 'Ask by voice'
-      }
-      title={supported ? 'Speak your question' : 'Voice input unavailable in this browser'}
-      className={`m3e-pressable w-11 h-11 rounded-full inline-flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-40 ${
-        listening
-          ? 'bg-[var(--md-sys-color-error)] text-[var(--md-sys-color-on-error)] animate-pulse'
-          : 'bg-[var(--md-sys-color-surface-container-high)] text-[var(--md-sys-color-on-surface)] hover:bg-[var(--md-sys-color-primary-container)]'
-      }`}
-    >
-      {supported ? (
-        <Mic className="w-5 h-5" aria-hidden="true" />
-      ) : (
-        <MicOff className="w-5 h-5" aria-hidden="true" />
-      )}
-    </button>
   );
 }

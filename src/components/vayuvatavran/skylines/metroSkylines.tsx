@@ -1,4 +1,3 @@
-import React from 'react';
 import type { CityLandmarkKey } from '@/types/airQuality';
 import type { LandmarkArt } from './types';
 

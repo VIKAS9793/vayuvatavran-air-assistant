@@ -7,20 +7,17 @@ import type {
   LanguageCode,
   VoiceAudioPayload,
 } from '@/types/airQuality';
+import { getMessages } from '@/i18n/messages';
 import { getQuickFamilyPrompts } from '@/data/familyGuidanceContent';
 import { useVoiceCapture } from '@/hooks/useVoiceCapture';
 import { LoadingIndicator, MorphingShape } from '@/components/m3e/MorphingShape';
-import { TonalCard, ExpandableCard } from '@/components/m3e/TonalCard';
-import { SpeechToggleButton } from '@/components/m3e/SpeechToggleButton';
-import { WhatsAppShareLink } from '@/components/m3e/WhatsAppShareLink';
+import { TonalCard } from '@/components/m3e/TonalCard';
 import { PromptChip } from '@/components/m3e/Chips';
 import { M3Icon } from '@/components/m3e/M3Icon';
-import { MAX_VOICE_RECORDING_MS } from '@/utils/audioRecorder';
-import {
-  buildAiReplyShareText,
-  buildWhatsAppShareUrl,
-  useSpeechReader,
-} from '@/utils/shareAndTts';
+import { AssistantTurnCard } from '@/components/vayuvatavran/AssistantTurnCard';
+import { AssistantVoiceBar } from '@/components/vayuvatavran/AssistantVoiceBar';
+import { VoiceStatusBanner } from '@/components/vayuvatavran/VoiceStatusBanner';
+import { useSpeechReader } from '@/utils/shareAndTts';
 
 interface CompanionViewProps {
   readonly state: AssistantMachineState;
@@ -33,9 +30,101 @@ interface CompanionViewProps {
   readonly compact?: boolean;
 }
 
+function resolveCompanionSubtitle(
+  assessment: AirQualityAssessment | null,
+  language: LanguageCode
+): string {
+  const msgs = getMessages(language);
+  if (!assessment) return msgs.companion.initializingLine;
+  const localizedCity = language === 'hi' ? assessment.city.hindiName : assessment.city.name;
+  return msgs.companion.scoreLine(localizedCity, assessment.cpcb.aqi);
+}
+
+interface CompanionFeedProps {
+  readonly state: AssistantMachineState;
+  readonly assessment: AirQualityAssessment | null;
+  readonly language: LanguageCode;
+  readonly compact: boolean;
+  readonly suggestions: readonly string[];
+  readonly tts: ReturnType<typeof useSpeechReader>;
+  readonly onSubmitQuestion: (question: string) => void;
+  readonly onCopyText: (text: string) => void;
+}
+
+function CompanionFeed({
+  state,
+  assessment,
+  language,
+  compact,
+  suggestions,
+  tts,
+  onSubmitQuestion,
+  onCopyText,
+}: CompanionFeedProps): React.ReactElement {
+  const msgs = getMessages(language);
+  const showEmpty = state.turns.length === 0 && state.status !== 'synthesizing';
+  const synthLabel = state.synthesizingVoice
+    ? msgs.companion.synthesizingVoice
+    : msgs.companion.synthesizingText;
+
+  return (
+    <div
+      className={`flex-1 overflow-y-auto space-y-4 pr-1 ${
+        compact ? 'max-h-[44vh]' : 'max-h-[520px]'
+      }`}
+      aria-live="polite"
+    >
+      {showEmpty ? (
+        <div className="rounded-[24px] bg-[var(--md-sys-color-surface-container-low)] p-5 space-y-3">
+          <p className="m3e-supporting text-[var(--md-sys-color-on-surface-variant)]">
+            {msgs.companion.emptyPrompt}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {suggestions.map((s) => (
+              <PromptChip key={s} label={s} onClick={() => onSubmitQuestion(s)} />
+            ))}
+          </div>
+        </div>
+      ) : null}
+
+      {state.turns.map((turn) => (
+        <AssistantTurnCard
+          key={turn.id}
+          turn={turn}
+          cityName={assessment?.city.name ?? 'India'}
+          language={language}
+          ttsSupported={tts.supported}
+          isSpeaking={tts.activeId === turn.id}
+          onToggleSpeak={() =>
+            tts.toggleSpeak(
+              turn.id,
+              `${turn.response.answer}. ${turn.response.quickActions.join('. ')}`,
+              turn.response.detectedLanguageCode ?? language
+            )
+          }
+          onCopyText={onCopyText}
+        />
+      ))}
+
+      {state.status === 'synthesizing' ? (
+        <div className="rounded-[24px] bg-[var(--md-sys-color-surface-container-low)] p-5 flex items-center gap-4">
+          <LoadingIndicator size={40} label="Preparing family guidance" />
+          <span className="m3e-supporting text-[var(--md-sys-color-on-surface-variant)]">
+            {synthLabel}
+          </span>
+        </div>
+      ) : null}
+
+      {state.status === 'error' && state.errorMessage ? (
+        <VoiceStatusBanner tone="error" message={state.errorMessage} className="p-4 text-sm" />
+      ) : null}
+    </div>
+  );
+}
+
 /**
- * Grounded Google Gemini conversational panel (right-rail on desktop, dedicated tab on mobile)
- * supporting typed questions, inline Indian voice capture, speech readout, and WhatsApp share.
+ * Grounded Google Gemini conversational panel supporting typed questions, inline Indian
+ * voice capture, speech readout, and WhatsApp share.
  */
 export function CompanionView({
   state,
@@ -47,7 +136,7 @@ export function CompanionView({
   onCopyText,
   compact = false,
 }: CompanionViewProps): React.ReactElement {
-  const isHi = language === 'hi';
+  const msgs = getMessages(language);
   const [input, setInput] = useState('');
   const tts = useSpeechReader();
 
@@ -57,14 +146,9 @@ export function CompanionView({
     onBeforeRecord: () => tts.stop(),
     onAudioReady: async (audio) => {
       voice.resetVoice();
-      if (onSubmitVoice) {
-        await onSubmitVoice(audio);
-      }
+      if (onSubmitVoice) await onSubmitVoice(audio);
     },
   });
-
-  const { voiceState, startRecording, stopAndSend, cancelRecording } = voice;
-  const suggestions = getQuickFamilyPrompts(language, 'chat');
 
   const handleSend = (e: React.FormEvent) => {
     e.preventDefault();
@@ -81,31 +165,17 @@ export function CompanionView({
         compact ? '!p-5 max-h-[calc(100vh-120px)]' : '!p-6 sm:!p-7 min-h-[540px]'
       }`}
     >
-      {/* Header */}
       <div className="flex items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <MorphingShape
-            shape={state.activeShape}
-            size={42}
-            fill="var(--md-sys-color-primary-container)"
-          >
-            <M3Icon
-              name="auto_awesome"
-              filled
-              size={20}
-              className="text-[var(--md-sys-color-primary)]"
-            />
+          <MorphingShape shape={state.activeShape} size={42} fill="var(--md-sys-color-primary-container)">
+            <M3Icon name="auto_awesome" filled size={20} className="text-[var(--md-sys-color-primary)]" />
           </MorphingShape>
           <div>
             <h2 className={compact ? 'm3e-card-heading' : 'm3e-section-heading'}>
-              {isHi ? 'VayuVatavran से पूछें' : 'Ask VayuVatavran'}
+              {msgs.companion.heading}
             </h2>
             <p className="m3e-meta text-[var(--md-sys-color-on-surface-variant)]">
-              {assessment
-                ? `${isHi ? assessment.city.hindiName : assessment.city.name} · ${isHi ? 'स्तर' : 'Score'} ${assessment.cpcb.aqi}`
-                : isHi
-                ? 'तैयार हो रहा है...'
-                : 'Checking local air...'}
+              {resolveCompanionSubtitle(assessment, language)}
             </p>
           </div>
         </div>
@@ -114,261 +184,38 @@ export function CompanionView({
           <button
             type="button"
             onClick={onClearChat}
-            aria-label={isHi ? 'चैट साफ करें' : 'Clear conversation'}
+            aria-label={msgs.companion.clearChatAria}
+            title={msgs.companion.clearChatAria}
             className="m3e-pressable w-9 h-9 rounded-full bg-[var(--md-sys-color-surface-container-high)] flex items-center justify-center text-[var(--md-sys-color-on-surface-variant)] hover:text-[var(--md-sys-color-on-surface)] cursor-pointer"
-            title={isHi ? 'चैट साफ करें' : 'Clear conversation'}
           >
             <M3Icon name="delete_sweep" size={18} />
           </button>
         ) : null}
       </div>
 
-      {/* Conversation History */}
-      <div
-        className={`flex-1 overflow-y-auto space-y-4 pr-1 ${
-          compact ? 'max-h-[44vh]' : 'max-h-[520px]'
-        }`}
-        aria-live="polite"
-      >
-        {state.turns.length === 0 && state.status !== 'synthesizing' ? (
-          <div className="rounded-[24px] bg-[var(--md-sys-color-surface-container-low)] p-5 space-y-3">
-            <p className="m3e-supporting text-[var(--md-sys-color-on-surface-variant)]">
-              {isHi
-                ? 'बच्चों के बाहर खेलने, यात्रा या घर की सफाई के बारे में कोई भी सवाल पूछें। सलाह आज के स्थानीय स्तर पर आधारित होगी।'
-                : 'Ask anything about kids playing outside, school travel, cooking smoke, or airing out rooms. Replies fit your city right now.'}
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {suggestions.map((s) => (
-                <PromptChip key={s} label={s} onClick={() => onSubmitQuestion(s)} />
-              ))}
-            </div>
-          </div>
-        ) : null}
+      <CompanionFeed
+        state={state}
+        assessment={assessment}
+        language={language}
+        compact={compact}
+        suggestions={getQuickFamilyPrompts(language, 'chat')}
+        tts={tts}
+        onSubmitQuestion={onSubmitQuestion}
+        onCopyText={onCopyText}
+      />
 
-        {state.turns.map((turn) => (
-          <div key={turn.id} className="space-y-2.5">
-            <div className="flex justify-end">
-              <div className="max-w-[85%] rounded-3xl rounded-br-md px-4 py-2.5 bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] text-sm font-medium">
-                {turn.question}
-              </div>
-            </div>
-
-            <div className="rounded-[24px] bg-[var(--md-sys-color-surface-container-lowest)] p-4 sm:p-5 space-y-3 shadow-xs">
-              <div className="flex items-start justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)]">
-                  <M3Icon name="auto_awesome" filled size={13} />
-                  {turn.response.mode === 'gemini'
-                    ? isHi
-                      ? 'Gemini परिवार गाइड'
-                      : 'Gemini Air Guide'
-                    : isHi
-                    ? 'स्थानीय हवा गाइड'
-                    : 'Smart Local Guide'}
-                </span>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onCopyText(
-                        `${turn.response.answer}\n\n• ${turn.response.quickActions.join('\n• ')}`
-                      )
-                    }
-                    aria-label="Copy response"
-                    className="w-8 h-8 rounded-full bg-[var(--md-sys-color-surface-container)] flex items-center justify-center cursor-pointer"
-                  >
-                    <M3Icon name="content_copy" size={16} />
-                  </button>
-                  <WhatsAppShareLink
-                    variant="subtle-icon"
-                    href={buildWhatsAppShareUrl(
-                      buildAiReplyShareText(
-                        turn.question,
-                        turn.response,
-                        assessment?.city.name ?? 'India',
-                        language
-                      )
-                    )}
-                    ariaLabel={isHi ? 'व्हाट्सऐप पर साझा करें' : 'Share answer on WhatsApp'}
-                    title={isHi ? 'व्हाट्सऐप पर साझा करें' : 'Share on WhatsApp'}
-                  />
-                  {tts.supported ? (
-                    <SpeechToggleButton
-                      compactIconOnly
-                      active={tts.activeId === turn.id}
-                      onToggle={() =>
-                        tts.toggleSpeak(
-                          turn.id,
-                          `${turn.response.answer}. ${turn.response.quickActions.join('. ')}`,
-                          turn.response.detectedLanguageCode ?? language
-                        )
-                      }
-                      listenLabel="Read answer aloud"
-                      stopLabel="Stop reading answer"
-                      inactiveToneClass="bg-[var(--md-sys-color-surface-container)]"
-                    />
-                  ) : null}
-                </div>
-              </div>
-
-              <p className="m3e-supporting text-[var(--md-sys-color-on-surface)]">
-                {turn.response.answer}
-              </p>
-
-              {turn.response.quickActions.length > 0 ? (
-                <ul className="space-y-1.5 pt-1">
-                  {turn.response.quickActions.map((act) => (
-                    <li key={act} className="flex items-start gap-2 text-xs sm:text-sm">
-                      <M3Icon
-                        name="check_circle"
-                        filled
-                        size={17}
-                        className="mt-0.5 text-[var(--md-sys-color-success)] shrink-0"
-                      />
-                      <span>{act}</span>
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-
-              <ExpandableCard
-                title={isHi ? 'यह क्यों मायने रखता है' : 'Why this helps today'}
-                tone="surface-low"
-              >
-                <div className="space-y-2 text-xs text-[var(--md-sys-color-on-surface-variant)]">
-                  <p>{turn.response.whyThisMatters}</p>
-                  <p className="font-semibold text-[var(--md-sys-color-secondary)]">
-                    {turn.response.estimatedImpact}
-                  </p>
-                </div>
-              </ExpandableCard>
-            </div>
-          </div>
-        ))}
-
-        {state.status === 'synthesizing' ? (
-          <div className="rounded-[24px] bg-[var(--md-sys-color-surface-container-low)] p-5 flex items-center gap-4">
-            <LoadingIndicator size={40} label="Preparing family guidance" />
-            <span className="m3e-supporting text-[var(--md-sys-color-on-surface-variant)]">
-              {state.synthesizingVoice
-                ? isHi
-                  ? 'आपका बोलकर पूछा सवाल समझ रहे हैं...'
-                  : 'Listening to your voice & preparing guidance...'
-                : isHi
-                ? 'आपके परिवार के लिए सलाह तैयार हो रही है...'
-                : 'Preparing simple tips for your family...'}
-            </span>
-          </div>
-        ) : null}
-
-        {state.status === 'error' && state.errorMessage ? (
-          <div className="rounded-2xl bg-[var(--md-sys-color-error-container)] text-[var(--md-sys-color-on-error-container)] p-4 text-sm">
-            {state.errorMessage}
-          </div>
-        ) : null}
-      </div>
-
-      {/* Inline Recording Status / Error Bar */}
-      {voiceState.status === 'recording' ? (
-        <div className="rounded-2xl bg-[var(--md-sys-color-secondary-container)] text-[var(--md-sys-color-on-secondary-container)] px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs font-semibold">
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-[var(--md-sys-color-error)] animate-pulse" />
-            {isHi ? 'सुन रहे हैं...' : 'Listening...'}{' '}
-            {Math.min(12, Math.floor(voiceState.elapsedMs / 1000))}s /{' '}
-            {Math.floor(MAX_VOICE_RECORDING_MS / 1000)}s
-          </span>
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => void stopAndSend()}
-              className="px-3 py-1 rounded-full bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] cursor-pointer"
-            >
-              {isHi ? 'भेजें' : 'Send Voice'}
-            </button>
-            <button
-              type="button"
-              onClick={cancelRecording}
-              className="px-2.5 py-1 rounded-full bg-[var(--md-sys-color-surface-container-lowest)] text-[var(--md-sys-color-on-surface)] cursor-pointer"
-            >
-              {isHi ? 'रद्द' : 'Cancel'}
-            </button>
-          </div>
-        </div>
-      ) : null}
-
-      {voiceState.status === 'silence_retry' ? (
-        <div className="rounded-2xl bg-[var(--md-sys-color-warning-container)] text-[var(--md-sys-color-on-warning-container)] px-3.5 py-2 text-xs font-medium">
-          {isHi
-            ? 'आवाज़ साफ नहीं आई। माइक दबाकर थोड़ा पास से बोलें।'
-            : 'Did not hear speech clearly. Tap mic and speak closer.'}
-        </div>
-      ) : null}
-
-      {voiceState.status === 'error' && voiceState.errorMessage ? (
-        <div className="rounded-2xl bg-[var(--md-sys-color-error-container)] text-[var(--md-sys-color-on-error-container)] px-3.5 py-2 text-xs font-medium">
-          {voiceState.errorMessage}
-        </div>
-      ) : null}
-
-      {/* Input Bar */}
-      <form onSubmit={handleSend} className="flex items-center gap-2 pt-1">
-        <button
-          type="button"
-          onClick={() => {
-            if (voiceState.status === 'recording') {
-              void stopAndSend();
-            } else {
-              void startRecording();
-            }
-          }}
-          disabled={!assessment || state.status === 'synthesizing' || voiceState.status === 'requesting_mic'}
-          aria-label={
-            voiceState.status === 'recording'
-              ? isHi
-                ? 'बोलना रोकें और भेजें'
-                : 'Stop recording and send'
-              : isHi
-              ? 'अपनी भाषा में बोलकर पूछें'
-              : 'Speak question in any Indian language'
-          }
-          title={
-            isHi
-              ? 'बोलकर पूछें (हिंदी/इंग्लिश/Hinglish/मराठी/तमिल...)'
-              : 'Speak in Indian English, Hindi, Hinglish, Marathi, Tamil...'
-          }
-          className={`m3e-pressable w-11 h-11 rounded-full inline-flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-45 ${
-            voiceState.status === 'recording'
-              ? 'bg-[var(--md-sys-color-error)] text-[var(--md-sys-color-on-error)] animate-pulse'
-              : 'bg-[var(--md-sys-color-surface-container-high)] text-[var(--md-sys-color-on-surface)] hover:bg-[var(--md-sys-color-primary-container)]'
-          }`}
-        >
-          <M3Icon
-            name={voiceState.status === 'recording' ? 'stop' : 'mic'}
-            filled
-            size={20}
-          />
-        </button>
-        <input
-          type="text"
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          maxLength={400}
-          placeholder={
-            isHi
-              ? 'आज की हवा के बारे में पूछें...'
-              : 'Ask about today’s air...'
-          }
-          aria-label="Ask VayuVatavran"
-          className="flex-1 min-w-0 min-h-[48px] px-4 rounded-full bg-[var(--md-sys-color-surface-container-high)] text-[var(--md-sys-color-on-surface)] placeholder:text-[var(--md-sys-color-on-surface-variant)] text-sm sm:text-base focus:outline-none focus:ring-2 focus:ring-[var(--md-sys-color-primary)]"
-        />
-        <button
-          type="submit"
-          disabled={!input.trim() || state.status === 'synthesizing' || !assessment}
-          aria-label="Send question"
-          className="m3e-pressable w-12 h-12 rounded-full bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] inline-flex items-center justify-center shrink-0 cursor-pointer disabled:opacity-45"
-        >
-          <M3Icon name="send" filled size={20} />
-        </button>
-      </form>
+      <AssistantVoiceBar
+        language={language}
+        input={input}
+        onInputChange={setInput}
+        onSubmit={handleSend}
+        hasAssessment={Boolean(assessment)}
+        assistantStatus={state.status}
+        voiceState={voice.voiceState}
+        onStartRecording={() => void voice.startRecording()}
+        onStopAndSend={() => void voice.stopAndSend()}
+        onCancelRecording={voice.cancelRecording}
+      />
     </TonalCard>
   );
 }

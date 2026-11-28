@@ -79,28 +79,40 @@ function readNearestValidVal(
   return 0;
 }
 
+function pickParticulate(
+  overrideVal: number | undefined,
+  series: readonly (number | null)[] | undefined,
+  idx: number
+): number {
+  if (typeof overrideVal === 'number' && Number.isFinite(overrideVal)) {
+    return overrideVal;
+  }
+  return readNearestValidVal(series, idx);
+}
+
 function extractPollutantsAt(
   hourly: OpenMeteoAirResponse['hourly'],
   idx: number,
   waqiOverride?: WaqiStationReading | null
 ): PollutantReadings {
-  const pm25 =
-    typeof waqiOverride?.pm25 === 'number' && Number.isFinite(waqiOverride.pm25)
-      ? waqiOverride.pm25
-      : readNearestValidVal(hourly?.pm2_5, idx);
-  const pm10 =
-    typeof waqiOverride?.pm10 === 'number' && Number.isFinite(waqiOverride.pm10)
-      ? waqiOverride.pm10
-      : readNearestValidVal(hourly?.pm10, idx);
-
   return {
-    pm25,
-    pm10,
+    pm25: pickParticulate(waqiOverride?.pm25, hourly?.pm2_5, idx),
+    pm10: pickParticulate(waqiOverride?.pm10, hourly?.pm10, idx),
     no2: readNearestValidVal(hourly?.nitrogen_dioxide, idx),
     so2: readNearestValidVal(hourly?.sulphur_dioxide, idx),
     coMgM3: readNearestValidVal(hourly?.carbon_monoxide, idx) / 1000,
     o3: readNearestValidVal(hourly?.ozone, idx),
   };
+}
+
+function deriveInversionRisk(
+  windSpeedKmh: number,
+  temperatureC: number,
+  humidityPct: number
+): WeatherSnapshot['inversionRisk'] {
+  if (windSpeedKmh < 7 && (temperatureC < 22 || humidityPct > 65)) return 'high';
+  if (windSpeedKmh < 12) return 'moderate';
+  return 'low';
 }
 
 function buildWeatherSnapshot(
@@ -110,14 +122,13 @@ function buildWeatherSnapshot(
   const windSpeedKmh = Number(readNearestValidVal(hourly?.wind_speed_10m, idx).toFixed(1));
   const humidityPct = Math.round(readNearestValidVal(hourly?.relative_humidity_2m, idx));
   const temperatureC = Number(readNearestValidVal(hourly?.temperature_2m, idx).toFixed(1));
-  const inversionRisk: WeatherSnapshot['inversionRisk'] =
-    windSpeedKmh < 7 && (temperatureC < 22 || humidityPct > 65)
-      ? 'high'
-      : windSpeedKmh < 12
-      ? 'moderate'
-      : 'low';
 
-  return { temperatureC, humidityPct, windSpeedKmh, inversionRisk };
+  return {
+    temperatureC,
+    humidityPct,
+    windSpeedKmh,
+    inversionRisk: deriveInversionRisk(windSpeedKmh, temperatureC, humidityPct),
+  };
 }
 
 function buildHourlyForecastSlots(
@@ -129,7 +140,8 @@ function buildHourlyForecastSlots(
   const slots: HourlyAirSlot[] = [];
   const endIdx = Math.min(times.length, startIdx + 24);
   for (let i = startIdx; i < endIdx; i++) {
-    const isoTime = times[i]!;
+    const isoTime = times[i];
+    if (!isoTime) continue;
     const pollutants = extractPollutantsAt(aqHourly, i);
     const cpcb = calculateCpcbAqi(pollutants);
     slots.push({
@@ -145,41 +157,49 @@ function buildHourlyForecastSlots(
   return slots;
 }
 
-/**
- * Identifies today's cleanest 3-hour daytime window (preferring waking hours 7 AM-9 PM)
- * and calculates peak-vs-window exposure reduction percentage deterministically.
- */
-export function computeBestCleanAirWindow(hourly: readonly HourlyAirSlot[]): CleanAirWindow {
-  if (hourly.length === 0) {
-    throw new Error('Hourly forecast data is missing for clean-air window calculation.');
-  }
-
-  let peakPm25 = hourly[0]!.pm25;
-  for (const slot of hourly) {
-    if (slot.pm25 > peakPm25) peakPm25 = slot.pm25;
-  }
-
+function findLowestPmWindowStart(hourly: readonly HourlyAirSlot[]): number {
   const wakingIndices = hourly
     .map((slot, idx) => ({ hour: Number(slot.isoTime.split('T')[1]?.slice(0, 2) ?? '12'), idx }))
     .filter(({ hour }) => hour >= 7 && hour <= 21)
     .map(({ idx }) => idx);
 
-  const candidateStarts =
-    wakingIndices.length >= 3
-      ? wakingIndices.filter((i) => i + 2 < hourly.length)
-      : hourly.map((_, i) => i).filter((i) => i + 2 < hourly.length);
+  const rawCandidates =
+    wakingIndices.length >= 3 ? wakingIndices : hourly.map((_, i) => i);
+  const candidateStarts = rawCandidates.filter((i) => i + 2 < hourly.length);
 
   let bestStartIdx = 0;
   let lowestAvgPm25 = Number.POSITIVE_INFINITY;
   for (const idx of candidateStarts) {
-    const avgPm = (hourly[idx]!.pm25 + hourly[idx + 1]!.pm25 + hourly[idx + 2]!.pm25) / 3;
+    const s0 = hourly[idx];
+    const s1 = hourly[idx + 1];
+    const s2 = hourly[idx + 2];
+    if (!s0 || !s1 || !s2) continue;
+    const avgPm = (s0.pm25 + s1.pm25 + s2.pm25) / 3;
     if (avgPm < lowestAvgPm25) {
       lowestAvgPm25 = avgPm;
       bestStartIdx = idx;
     }
   }
+  return bestStartIdx;
+}
 
-  const w0 = hourly[bestStartIdx]!;
+/**
+ * Identifies today's cleanest 3-hour daytime window (preferring waking hours 7 AM-9 PM)
+ * and calculates peak-vs-window exposure reduction percentage deterministically.
+ */
+export function computeBestCleanAirWindow(hourly: readonly HourlyAirSlot[]): CleanAirWindow {
+  const firstSlot = hourly[0];
+  if (!firstSlot || hourly.length === 0) {
+    throw new Error('Hourly forecast data is missing for clean-air window calculation.');
+  }
+
+  let peakPm25 = firstSlot.pm25;
+  for (const slot of hourly) {
+    if (slot.pm25 > peakPm25) peakPm25 = slot.pm25;
+  }
+
+  const bestStartIdx = findLowestPmWindowStart(hourly);
+  const w0 = hourly[bestStartIdx] ?? firstSlot;
   const w1 = hourly[bestStartIdx + 1] ?? w0;
   const w2 = hourly[bestStartIdx + 2] ?? w1;
   const wEnd = hourly[bestStartIdx + 3] ?? w2;
@@ -200,6 +220,71 @@ export function computeBestCleanAirWindow(hourly: readonly HourlyAirSlot[]): Cle
   };
 }
 
+function buildFeedUrls(lat: number, lon: number): { aqUrl: string; weatherUrl: string } {
+  const aqUrl = new URL('https://air-quality-api.open-meteo.com/v1/air-quality');
+  aqUrl.searchParams.set('latitude', lat.toString());
+  aqUrl.searchParams.set('longitude', lon.toString());
+  aqUrl.searchParams.set('hourly', 'pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,sulphur_dioxide,ozone');
+  aqUrl.searchParams.set('past_hours', '24');
+  aqUrl.searchParams.set('forecast_days', '2');
+  aqUrl.searchParams.set('timezone', 'Asia/Kolkata');
+
+  const weatherUrl = new URL('https://api.open-meteo.com/v1/forecast');
+  weatherUrl.searchParams.set('latitude', lat.toString());
+  weatherUrl.searchParams.set('longitude', lon.toString());
+  weatherUrl.searchParams.set('hourly', 'temperature_2m,relative_humidity_2m,wind_speed_10m');
+  weatherUrl.searchParams.set('past_hours', '24');
+  weatherUrl.searchParams.set('forecast_days', '2');
+  weatherUrl.searchParams.set('timezone', 'Asia/Kolkata');
+
+  return { aqUrl: aqUrl.toString(), weatherUrl: weatherUrl.toString() };
+}
+
+function assembleAssessment(
+  city: CityLocation,
+  aqJson: OpenMeteoAirResponse,
+  weatherJson: OpenMeteoWeatherResponse,
+  waqiStation: WaqiStationReading | null
+): AirQualityAssessment {
+  const times = aqJson.hourly?.time ?? [];
+  if (times.length === 0) {
+    throw new Error('Air quality feed returned empty hourly data.');
+  }
+
+  const currentIdx = getCurrentIstIndex(times);
+  const currentPollutants = extractPollutantsAt(aqJson.hourly, currentIdx, waqiStation);
+  const hourly24h = buildHourlyForecastSlots(aqJson.hourly, weatherJson.hourly, times, currentIdx);
+  const now = new Date();
+  const updatedAtLabel = new Intl.DateTimeFormat('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  }).format(now);
+
+  return {
+    city,
+    updatedAtIso: now.toISOString(),
+    updatedAtLabel: `${updatedAtLabel} IST`,
+    dataSourceLabel: waqiStation
+      ? `Live local station & forecast (${waqiStation.stationName ?? city.name})`
+      : 'Live local air check · Official India scale',
+    isCachedFallback: false,
+    cpcb: calculateCpcbAqi(currentPollutants),
+    pollutants: {
+      pm25: Number(currentPollutants.pm25.toFixed(1)),
+      pm10: Number(currentPollutants.pm10.toFixed(1)),
+      no2: Number(currentPollutants.no2.toFixed(1)),
+      so2: Number(currentPollutants.so2.toFixed(1)),
+      coMgM3: Number(currentPollutants.coMgM3.toFixed(2)),
+      o3: Number(currentPollutants.o3.toFixed(1)),
+    },
+    weather: buildWeatherSnapshot(weatherJson.hourly, currentIdx),
+    hourly24h,
+    bestWindow: computeBestCleanAirWindow(hourly24h),
+  };
+}
+
 /**
  * Fetches live regional pollutant readings, weather metrics, optional WAQI station
  * observations, CPCB NAQI scores, and a deterministic 24-hour clean-air window.
@@ -209,30 +294,14 @@ export async function fetchAirQualityAssessment(
 ): Promise<AirQualityAssessment> {
   const cacheKey = `${city.id}:${city.latitude.toFixed(2)},${city.longitude.toFixed(2)}`;
   const cached = telemetryCache.getFresh(cacheKey);
-  if (cached) {
-    return cached;
-  }
+  if (cached) return cached;
 
-  const aqUrl = new URL('https://air-quality-api.open-meteo.com/v1/air-quality');
-  aqUrl.searchParams.set('latitude', city.latitude.toString());
-  aqUrl.searchParams.set('longitude', city.longitude.toString());
-  aqUrl.searchParams.set('hourly', 'pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,sulphur_dioxide,ozone');
-  aqUrl.searchParams.set('past_hours', '24');
-  aqUrl.searchParams.set('forecast_days', '2');
-  aqUrl.searchParams.set('timezone', 'Asia/Kolkata');
-
-  const weatherUrl = new URL('https://api.open-meteo.com/v1/forecast');
-  weatherUrl.searchParams.set('latitude', city.latitude.toString());
-  weatherUrl.searchParams.set('longitude', city.longitude.toString());
-  weatherUrl.searchParams.set('hourly', 'temperature_2m,relative_humidity_2m,wind_speed_10m');
-  weatherUrl.searchParams.set('past_hours', '24');
-  weatherUrl.searchParams.set('forecast_days', '2');
-  weatherUrl.searchParams.set('timezone', 'Asia/Kolkata');
+  const { aqUrl, weatherUrl } = buildFeedUrls(city.latitude, city.longitude);
 
   try {
     const [aqRes, weatherRes, waqiStation] = await Promise.all([
-      fetch(aqUrl.toString(), { signal: AbortSignal.timeout(8000) }),
-      fetch(weatherUrl.toString(), { signal: AbortSignal.timeout(8000) }),
+      fetch(aqUrl, { signal: AbortSignal.timeout(8000) }),
+      fetch(weatherUrl, { signal: AbortSignal.timeout(8000) }),
       fetchOptionalWaqiGroundStation(city.latitude, city.longitude),
     ]);
 
@@ -245,47 +314,7 @@ export async function fetchAirQualityAssessment(
       ? ((await weatherRes.json()) as OpenMeteoWeatherResponse)
       : { hourly: undefined };
 
-    const times = aqJson.hourly?.time ?? [];
-    if (times.length === 0) {
-      throw new Error('Air quality feed returned empty hourly data.');
-    }
-
-    const currentIdx = getCurrentIstIndex(times);
-    const currentPollutants = extractPollutantsAt(aqJson.hourly, currentIdx, waqiStation);
-    const cpcb = calculateCpcbAqi(currentPollutants);
-    const weather = buildWeatherSnapshot(weatherJson.hourly, currentIdx);
-    const hourly24h = buildHourlyForecastSlots(aqJson.hourly, weatherJson.hourly, times, currentIdx);
-    const bestWindow = computeBestCleanAirWindow(hourly24h);
-    const now = new Date();
-    const updatedAtLabel = new Intl.DateTimeFormat('en-IN', {
-      timeZone: 'Asia/Kolkata',
-      hour: 'numeric',
-      minute: '2-digit',
-      hour12: true,
-    }).format(now);
-
-    const assessment: AirQualityAssessment = {
-      city,
-      updatedAtIso: now.toISOString(),
-      updatedAtLabel: `${updatedAtLabel} IST`,
-      dataSourceLabel: waqiStation
-        ? `Live local station & forecast (${waqiStation.stationName ?? city.name})`
-        : 'Live local air check · Official India scale',
-      isCachedFallback: false,
-      cpcb,
-      pollutants: {
-        pm25: Number(currentPollutants.pm25.toFixed(1)),
-        pm10: Number(currentPollutants.pm10.toFixed(1)),
-        no2: Number(currentPollutants.no2.toFixed(1)),
-        so2: Number(currentPollutants.so2.toFixed(1)),
-        coMgM3: Number(currentPollutants.coMgM3.toFixed(2)),
-        o3: Number(currentPollutants.o3.toFixed(1)),
-      },
-      weather,
-      hourly24h,
-      bestWindow,
-    };
-
+    const assessment = assembleAssessment(city, aqJson, weatherJson, waqiStation);
     telemetryCache.set(cacheKey, assessment);
     return assessment;
   } catch (err) {

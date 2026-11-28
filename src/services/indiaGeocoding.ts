@@ -45,6 +45,21 @@ export interface WaqiStationReading {
   readonly stationName?: string;
 }
 
+function parseReverseGeocodeResult(
+  data: BigDataCloudReverseResponse
+): { name: string; state: string } | null {
+  if (data.countryCode && data.countryCode !== 'IN') {
+    return null;
+  }
+  const city = data.city?.trim() || data.locality?.trim() || 'Current Location';
+  const locality = data.locality?.trim();
+  const shouldPrefix = Boolean(locality && locality !== city && !city.includes(locality));
+  return {
+    name: shouldPrefix ? `${locality}, ${city}` : city,
+    state: data.principalSubdivision?.trim() || 'India',
+  };
+}
+
 /**
  * Resolves GPS coordinates strictly inside India to real Indian city & state names.
  * Returns null if coordinates are outside India.
@@ -67,21 +82,7 @@ export async function reverseGeocodeIndiaLocality(
     if (!res.ok) return { name: 'Current Location', state: 'India' };
 
     const data = (await res.json()) as BigDataCloudReverseResponse;
-    if (data.countryCode && data.countryCode !== 'IN') {
-      return null;
-    }
-
-    const city = data.city?.trim() || data.locality?.trim() || 'Current Location';
-    const locality = data.locality?.trim();
-    const displayName =
-      locality && locality !== city && !city.includes(locality)
-        ? `${locality}, ${city}`
-        : city;
-
-    return {
-      name: displayName,
-      state: data.principalSubdivision?.trim() || 'India',
-    };
+    return parseReverseGeocodeResult(data);
   } catch {
     return { name: 'Current Location', state: 'India' };
   }

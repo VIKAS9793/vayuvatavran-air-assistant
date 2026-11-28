@@ -14,9 +14,12 @@ export function isTrustedOrigin(request: Request): boolean {
     request.headers.get('x-forwarded-host') ?? request.headers.get('host');
   if (!expectedHost) return true;
 
+  const primaryHost = expectedHost.split(',')[0]?.trim().toLowerCase();
+  if (!primaryHost) return false;
+
   try {
     const parsedOrigin = new URL(origin);
-    return parsedOrigin.host.toLowerCase() === expectedHost.split(',')[0]!.trim().toLowerCase();
+    return parsedOrigin.host.toLowerCase() === primaryHost;
   } catch {
     return false;
   }

@@ -18,6 +18,17 @@ interface ButtonGroupProps<T extends string> {
   readonly className?: string;
 }
 
+export function getSegmentShapeClass(
+  isSelected: boolean,
+  isFirst: boolean,
+  isLast: boolean
+): string {
+  if (isSelected) return 'rounded-full';
+  if (isFirst) return 'rounded-l-full rounded-r-[12px]';
+  if (isLast) return 'rounded-r-full rounded-l-[12px]';
+  return 'rounded-[12px]';
+}
+
 /**
  * Material 3 Expressive ButtonGroup:
  * Connected toggle buttons that fluidly morph from square-ish connected corners
@@ -39,16 +50,11 @@ export function ButtonGroup<T extends string>({
     >
       {options.map((opt, idx) => {
         const isSelected = opt.id === value;
-        const isFirst = idx === 0;
-        const isLast = idx === options.length - 1;
-
-        const shapeClass = isSelected
-          ? 'rounded-full'
-          : isFirst
-          ? 'rounded-l-full rounded-r-[12px]'
-          : isLast
-          ? 'rounded-r-full rounded-l-[12px]'
-          : 'rounded-[12px]';
+        const shapeClass = getSegmentShapeClass(
+          isSelected,
+          idx === 0,
+          idx === options.length - 1
+        );
 
         return (
           <button

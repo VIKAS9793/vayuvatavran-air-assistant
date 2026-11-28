@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import type { LucideIcon } from 'lucide-react';
 import {
   AlertTriangle,
   CloudSun,
@@ -12,21 +13,18 @@ import {
 } from 'lucide-react';
 import type { CpcbAqiResult } from '@/types/airQuality';
 
-export function renderAqiIcon(iconKey: CpcbAqiResult['iconKey'], className = 'w-4 h-4'): React.ReactElement {
-  switch (iconKey) {
-    case 'leaf':
-      return <Leaf className={className} aria-hidden="true" />;
-    case 'wind':
-      return <Wind className={className} aria-hidden="true" />;
-    case 'cloud-sun':
-      return <CloudSun className={className} aria-hidden="true" />;
-    case 'alert-triangle':
-      return <AlertTriangle className={className} aria-hidden="true" />;
-    case 'shield-alert':
-      return <ShieldAlert className={className} aria-hidden="true" />;
-    case 'flame':
-      return <Flame className={className} aria-hidden="true" />;
-  }
+const AQI_ICON_MAP: Record<CpcbAqiResult['iconKey'], LucideIcon> = {
+  leaf: Leaf,
+  wind: Wind,
+  'cloud-sun': CloudSun,
+  'alert-triangle': AlertTriangle,
+  'shield-alert': ShieldAlert,
+  flame: Flame,
+};
+
+function renderAqiIcon(iconKey: CpcbAqiResult['iconKey'], className = 'w-4 h-4'): React.ReactElement {
+  const Icon = AQI_ICON_MAP[iconKey];
+  return <Icon className={className} aria-hidden="true" />;
 }
 
 interface AqiStatusChipProps {
