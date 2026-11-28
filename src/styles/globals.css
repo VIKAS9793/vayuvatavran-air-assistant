@@ -1,0 +1,230 @@
+@import "tailwindcss";
+@import "./tokens.css";
+
+@custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
+
+@layer base {
+  html,
+  body {
+    background-color: var(--md-sys-color-background);
+    color: var(--md-sys-color-on-background);
+    font-family: var(--font-flex), var(--font-display), system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    transition:
+      background-color var(--m3e-duration-effects) var(--m3e-effects-default),
+      color var(--m3e-duration-effects) var(--m3e-effects-default);
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display), var(--font-flex), system-ui, sans-serif;
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--md-sys-color-primary);
+    outline-offset: 2px;
+  }
+}
+
+/* M3 Expressive Typography Scale */
+.m3e-display {
+  font-family: var(--font-display), system-ui, sans-serif;
+  font-size: clamp(2.5rem, 4.6vw, 3.5rem); /* 40–56px */
+  line-height: 1.06;
+  letter-spacing: -0.025em;
+  font-weight: 750;
+}
+
+.m3e-page-heading {
+  font-family: var(--font-display), system-ui, sans-serif;
+  font-size: clamp(2rem, 3.2vw, 2.5rem); /* 32–40px */
+  line-height: 1.12;
+  letter-spacing: -0.02em;
+  font-weight: 700;
+}
+
+.m3e-section-heading {
+  font-family: var(--font-display), system-ui, sans-serif;
+  font-size: clamp(1.5rem, 2.4vw, 1.875rem); /* 24–30px */
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+  font-weight: 650;
+}
+
+.m3e-card-heading {
+  font-family: var(--font-display), system-ui, sans-serif;
+  font-size: clamp(1.25rem, 1.8vw, 1.5rem); /* 20–24px */
+  line-height: 1.26;
+  font-weight: 650;
+}
+
+.m3e-body {
+  font-size: clamp(1rem, 1.1vw, 1.125rem); /* 16–18px */
+  line-height: 1.55;
+}
+
+.m3e-supporting {
+  font-size: clamp(0.875rem, 1vw, 1rem); /* 14–16px */
+  line-height: 1.5;
+}
+
+.m3e-meta {
+  font-size: clamp(0.75rem, 0.85vw, 0.875rem); /* 12–14px */
+  line-height: 1.4;
+}
+
+/* Expressive Spring Transitions */
+.m3e-spatial-fast {
+  transition-property: transform, border-radius, width, height, padding;
+  transition-duration: var(--m3e-duration-fast-spatial);
+  transition-timing-function: var(--m3e-spring-fast-spatial);
+}
+
+.m3e-spatial-default {
+  transition-property: transform, border-radius, max-height, opacity;
+  transition-duration: var(--m3e-duration-default-spatial);
+  transition-timing-function: var(--m3e-spring-default-spatial);
+}
+
+.m3e-effects-transition {
+  transition-property: background-color, color, border-color, opacity, fill, stroke, font-variation-settings;
+  transition-duration: var(--m3e-duration-effects);
+  transition-timing-function: var(--m3e-effects-default);
+}
+
+/* Expressive Button Press Micro-interaction */
+.m3e-pressable {
+  transition:
+    transform var(--m3e-duration-fast-spatial) var(--m3e-spring-fast-spatial),
+    border-radius var(--m3e-duration-fast-spatial) var(--m3e-spring-fast-spatial),
+    background-color var(--m3e-duration-effects) var(--m3e-effects-default),
+    color var(--m3e-duration-effects) var(--m3e-effects-default);
+}
+
+.m3e-pressable:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+/* Hide scrollbars cleanly on horizontal quick-switch strips */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* M3 Expressive Liveliness, Entrance & Ambient Horizon Keyframes */
+@keyframes m3eViewEnter {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.992);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes m3eSheetEnter {
+  from {
+    opacity: 0;
+    transform: translateY(20px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes m3eToastEnter {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes m3eDriftSlow {
+  0%, 100% {
+    transform: translateX(0px) translateY(0px);
+  }
+  50% {
+    transform: translateX(8px) translateY(-1.5px);
+  }
+}
+
+@keyframes m3eSunBreathe {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.06);
+    opacity: 0.85;
+  }
+}
+
+.m3e-view-enter {
+  animation: m3eViewEnter var(--m3e-duration-default-spatial) var(--m3e-spring-default-spatial) both;
+}
+
+.m3e-sheet-enter {
+  animation: m3eSheetEnter var(--m3e-duration-fast-spatial) var(--m3e-spring-default-spatial) both;
+}
+
+.m3e-toast-enter {
+  animation: m3eToastEnter var(--m3e-duration-fast-spatial) var(--m3e-spring-fast-spatial) both;
+}
+
+.m3e-drift-slow {
+  animation: m3eDriftSlow 9s ease-in-out infinite;
+}
+
+.m3e-sun-breathe {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: m3eSunBreathe 7s ease-in-out infinite;
+}
+
+.m3e-expand-panel {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    grid-template-rows var(--m3e-duration-default-spatial) var(--m3e-spring-default-spatial),
+    opacity var(--m3e-duration-effects) var(--m3e-effects-default),
+    visibility 0s linear var(--m3e-duration-default-spatial);
+}
+
+.m3e-expand-panel[data-open="true"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  transition:
+    grid-template-rows var(--m3e-duration-default-spatial) var(--m3e-spring-default-spatial),
+    opacity var(--m3e-duration-effects) var(--m3e-effects-default),
+    visibility 0s linear 0s;
+}
+
+.m3e-expand-inner {
+  overflow: hidden;
+  min-height: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .m3e-view-enter,
+  .m3e-sheet-enter,
+  .m3e-toast-enter,
+  .m3e-drift-slow,
+  .m3e-sun-breathe {
+    animation: none !important;
+    transform: none !important;
+  }
+}

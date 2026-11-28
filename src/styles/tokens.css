@@ -1,0 +1,293 @@
+/* ==========================================================================
+   VayuVatavran - Material 3 Expressive (M3E) Design Token System
+   Light & Dark Semantic Color Roles · Dynamic AQI Accents · Motion Physics
+   ========================================================================== */
+
+:root {
+  /* Typography Families (self-hosted @fontsource-variable) */
+  --font-display: 'Plus Jakarta Sans Variable', system-ui, -apple-system, sans-serif;
+  --font-flex: 'Roboto Flex Variable', system-ui, -apple-system, sans-serif;
+
+  /* Spacing Scale (4px grid) */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+  --space-12: 48px;
+  --space-16: 64px;
+
+  /* Shape Radius Scale (Expressive Oversized Geometry) */
+  --radius-xs: 8px;
+  --radius-sm: 12px;
+  --radius-md: 18px;
+  --radius-lg: 24px;
+  --radius-xl: 32px;
+  --radius-2xl: 40px;
+  --radius-pill: 9999px;
+
+  /* Material 3 Expressive Physics Motion Curves (Web Fallbacks) */
+  --m3e-spring-fast-spatial: cubic-bezier(0.42, 1.67, 0.21, 0.90);
+  --m3e-duration-fast-spatial: 350ms;
+  --m3e-spring-default-spatial: cubic-bezier(0.38, 1.21, 0.22, 1.00);
+  --m3e-duration-default-spatial: 500ms;
+  --m3e-spring-slow-spatial: cubic-bezier(0.39, 1.29, 0.35, 0.98);
+  --m3e-duration-slow-spatial: 650ms;
+  --m3e-effects-default: cubic-bezier(0.2, 0.0, 0.0, 1.0);
+  --m3e-duration-effects: 240ms;
+
+  /* Light Theme - Warm Botanical & Atmospheric M3 Expressive Palette */
+  --md-sys-color-primary: #4c3b99;
+  --md-sys-color-on-primary: #ffffff;
+  --md-sys-color-primary-container: #e6deff;
+  --md-sys-color-on-primary-container: #1f105f;
+
+  --md-sys-color-secondary: #1e6b52;
+  --md-sys-color-on-secondary: #ffffff;
+  --md-sys-color-secondary-container: #d3f2e3;
+  --md-sys-color-on-secondary-container: #063526;
+
+  --md-sys-color-tertiary: #a64b17;
+  --md-sys-color-on-tertiary: #ffffff;
+  --md-sys-color-tertiary-container: #ffe6d5;
+  --md-sys-color-on-tertiary-container: #451903;
+
+  --md-sys-color-background: #faf8f5;
+  --md-sys-color-on-background: #1a1b20;
+
+  --md-sys-color-surface: #faf8f5;
+  --md-sys-color-on-surface: #1a1b20;
+  --md-sys-color-surface-variant: #e6e1eb;
+  --md-sys-color-on-surface-variant: #464652;
+
+  --md-sys-color-surface-container-lowest: #ffffff;
+  --md-sys-color-surface-container-low: #f4f1ec;
+  --md-sys-color-surface-container: #ede9e3;
+  --md-sys-color-surface-container-high: #e6e1d9;
+  --md-sys-color-surface-container-highest: #ded8cf;
+
+  --md-sys-color-outline: #747482;
+  --md-sys-color-outline-variant: #cbc6d2;
+
+  /* Semantic Status Colors (WCAG AA Checked >= 4.5:1) */
+  --md-sys-color-error: #ba1a1a;
+  --md-sys-color-on-error: #ffffff;
+  --md-sys-color-error-container: #ffdad6;
+  --md-sys-color-on-error-container: #410002;
+
+  --md-sys-color-success: #146c43;
+  --md-sys-color-on-success: #ffffff;
+  --md-sys-color-success-container: #d4f4e2;
+  --md-sys-color-on-success-container: #062e1b;
+
+  --md-sys-color-warning: #8f4700;
+  --md-sys-color-on-warning: #ffffff;
+  --md-sys-color-warning-container: #ffe6cc;
+  --md-sys-color-on-warning-container: #381800;
+
+  --md-sys-color-info: #005c9e;
+  --md-sys-color-on-info: #ffffff;
+  --md-sys-color-info-container: #d6ebff;
+  --md-sys-color-on-info-container: #001e38;
+
+  /* Dynamic AQI Hero Accents (Default: Satisfactory/Good) */
+  --aqi-accent: #146c43;
+  --aqi-on-accent: #ffffff;
+  --aqi-container: #d8f3e3;
+  --aqi-on-container: #062e1b;
+  --aqi-horizon-top: #dcefe5;
+  --aqi-horizon-bottom: #f6efe6;
+}
+
+/* Explicit Dark Theme Support */
+[data-theme="dark"] {
+  --md-sys-color-primary: #c9bfff;
+  --md-sys-color-on-primary: #251570;
+  --md-sys-color-primary-container: #382882;
+  --md-sys-color-on-primary-container: #ece6ff;
+
+  --md-sys-color-secondary: #92d8bb;
+  --md-sys-color-on-secondary: #033827;
+  --md-sys-color-secondary-container: #0c523c;
+  --md-sys-color-on-secondary-container: #cef6e3;
+
+  --md-sys-color-tertiary: #ffb690;
+  --md-sys-color-on-tertiary: #531e02;
+  --md-sys-color-tertiary-container: #73300c;
+  --md-sys-color-on-tertiary-container: #ffe5d6;
+
+  --md-sys-color-background: #131318;
+  --md-sys-color-on-background: #eae7ee;
+
+  --md-sys-color-surface: #131318;
+  --md-sys-color-on-surface: #eae7ee;
+  --md-sys-color-surface-variant: #464652;
+  --md-sys-color-on-surface-variant: #cac6d5;
+
+  --md-sys-color-surface-container-lowest: #0e0e13;
+  --md-sys-color-surface-container-low: #1b1b22;
+  --md-sys-color-surface-container: #202028;
+  --md-sys-color-surface-container-high: #2b2a34;
+  --md-sys-color-surface-container-highest: #363541;
+
+  --md-sys-color-outline: #93909e;
+  --md-sys-color-outline-variant: #464652;
+
+  --md-sys-color-error: #ffb4ab;
+  --md-sys-color-on-error: #690005;
+  --md-sys-color-error-container: #8c1317;
+  --md-sys-color-on-error-container: #ffdad6;
+
+  --md-sys-color-success: #79da9f;
+  --md-sys-color-on-success: #00391f;
+  --md-sys-color-success-container: #0e5232;
+  --md-sys-color-on-success-container: #cbf5da;
+
+  --md-sys-color-warning: #ffba76;
+  --md-sys-color-on-warning: #482100;
+  --md-sys-color-warning-container: #6b3400;
+  --md-sys-color-on-warning-container: #ffe5cc;
+
+  --md-sys-color-info: #93ccff;
+  --md-sys-color-on-info: #00325b;
+  --md-sys-color-info-container: #004981;
+  --md-sys-color-on-info-container: #d8ecff;
+
+  --aqi-accent: #79da9f;
+  --aqi-on-accent: #00391f;
+  --aqi-container: #143a29;
+  --aqi-on-container: #cbf5da;
+  --aqi-horizon-top: #182b24;
+  --aqi-horizon-bottom: #211e25;
+}
+
+/* ==========================================================================
+   Dynamic Context-Aware AQI Band Palettes (WCAG AA Verified)
+   ========================================================================== */
+[data-aqi-band="good"] {
+  --aqi-accent: #146c43;
+  --aqi-on-accent: #ffffff;
+  --aqi-container: #d5f3e2;
+  --aqi-on-container: #062e1b;
+  --aqi-horizon-top: #d8f2e4;
+  --aqi-horizon-bottom: #f3f7ef;
+}
+[data-theme="dark"][data-aqi-band="good"] {
+  --aqi-accent: #79da9f;
+  --aqi-on-accent: #00391f;
+  --aqi-container: #133b28;
+  --aqi-on-container: #cbf5da;
+  --aqi-horizon-top: #132c22;
+  --aqi-horizon-bottom: #1a2123;
+}
+
+[data-aqi-band="satisfactory"] {
+  --aqi-accent: #2f6b20;
+  --aqi-on-accent: #ffffff;
+  --aqi-container: #e3f4d1;
+  --aqi-on-container: #132e07;
+  --aqi-horizon-top: #e4f2d4;
+  --aqi-horizon-bottom: #f7f4e8;
+}
+[data-theme="dark"][data-aqi-band="satisfactory"] {
+  --aqi-accent: #a6db81;
+  --aqi-on-accent: #183804;
+  --aqi-container: #264516;
+  --aqi-on-container: #dcf4c6;
+  --aqi-horizon-top: #1f2d18;
+  --aqi-horizon-bottom: #21201d;
+}
+
+[data-aqi-band="moderate"] {
+  --aqi-accent: #825500;
+  --aqi-on-accent: #ffffff;
+  --aqi-container: #ffefba;
+  --aqi-on-container: #2a1a00;
+  --aqi-horizon-top: #fbe9c5;
+  --aqi-horizon-bottom: #f9efe5;
+}
+[data-theme="dark"][data-aqi-band="moderate"] {
+  --aqi-accent: #f6c057;
+  --aqi-on-accent: #3d2500;
+  --aqi-container: #573a00;
+  --aqi-on-container: #ffefca;
+  --aqi-horizon-top: #2f2616;
+  --aqi-horizon-bottom: #231e21;
+}
+
+[data-aqi-band="poor"] {
+  --aqi-accent: #b34900;
+  --aqi-on-accent: #ffffff;
+  --aqi-container: #ffe2cc;
+  --aqi-on-container: #3a1400;
+  --aqi-horizon-top: #f9decb;
+  --aqi-horizon-bottom: #f4ebe8;
+}
+[data-theme="dark"][data-aqi-band="poor"] {
+  --aqi-accent: #ffb27d;
+  --aqi-on-accent: #4c1d00;
+  --aqi-container: #6b2d06;
+  --aqi-on-container: #ffe3d0;
+  --aqi-horizon-top: #372219;
+  --aqi-horizon-bottom: #241d23;
+}
+
+[data-aqi-band="very_poor"] {
+  --aqi-accent: #ba1a1a;
+  --aqi-on-accent: #ffffff;
+  --aqi-container: #ffd9d6;
+  --aqi-on-container: #410002;
+  --aqi-horizon-top: #f8d4d2;
+  --aqi-horizon-bottom: #efe6ec;
+}
+[data-theme="dark"][data-aqi-band="very_poor"] {
+  --aqi-accent: #ffb4ab;
+  --aqi-on-accent: #680005;
+  --aqi-container: #7c1419;
+  --aqi-on-container: #ffdad6;
+  --aqi-horizon-top: #381b1e;
+  --aqi-horizon-bottom: #221b25;
+}
+
+[data-aqi-band="severe"] {
+  --aqi-accent: #7a146b;
+  --aqi-on-accent: #ffffff;
+  --aqi-container: #f8d4f0;
+  --aqi-on-container: #380030;
+  --aqi-horizon-top: #efd0e8;
+  --aqi-horizon-bottom: #ece4ee;
+}
+[data-theme="dark"][data-aqi-band="severe"] {
+  --aqi-accent: #f6a9e7;
+  --aqi-on-accent: #520046;
+  --aqi-container: #6b145c;
+  --aqi-on-container: #ffd8f6;
+  --aqi-horizon-top: #341933;
+  --aqi-horizon-bottom: #211b27;
+}
+
+/* ==========================================================================
+   Reduced-Motion Accessibility Support
+   ========================================================================== */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --m3e-spring-fast-spatial: linear;
+    --m3e-duration-fast-spatial: 1ms;
+    --m3e-spring-default-spatial: linear;
+    --m3e-duration-default-spatial: 1ms;
+    --m3e-spring-slow-spatial: linear;
+    --m3e-duration-slow-spatial: 1ms;
+    --m3e-effects-default: linear;
+    --m3e-duration-effects: 1ms;
+  }
+
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

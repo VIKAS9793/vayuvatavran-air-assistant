@@ -1,0 +1,183 @@
+import type { M3ShapeName } from '@/design/shapes';
+
+export type CpcbBand =
+  | 'good'
+  | 'satisfactory'
+  | 'moderate'
+  | 'poor'
+  | 'very_poor'
+  | 'severe';
+
+export type PollutantKey = 'pm25' | 'pm10' | 'no2' | 'so2' | 'co' | 'o3';
+
+export type HouseholdProfileId = 'general' | 'kids' | 'asthma' | 'elderly' | 'commuter';
+
+export type LanguageCode = 'en' | 'hi';
+
+export const CITY_LANDMARK_KEYS = [
+  'mumbai',
+  'pune',
+  'delhi',
+  'agra',
+  'lucknow',
+  'jaipur',
+  'hyderabad',
+  'bengaluru',
+  'chennai',
+  'kolkata',
+  'ahmedabad',
+  'kochi',
+  'punjab',
+  'chandigarh',
+  'northeast',
+  'himalayas',
+  'odisha',
+  'generic',
+] as const;
+
+export type CityLandmarkKey = (typeof CITY_LANDMARK_KEYS)[number];
+
+export interface CityLocation {
+  readonly id: string;
+  readonly name: string;
+  readonly hindiName: string;
+  readonly state: string;
+  readonly latitude: number;
+  readonly longitude: number;
+  readonly landmarkKey: CityLandmarkKey;
+  readonly isGeolocated?: boolean;
+}
+
+export interface PollutantReadings {
+  readonly pm25: number;
+  readonly pm10: number;
+  readonly no2: number;
+  readonly so2: number;
+  readonly coMgM3: number;
+  readonly o3: number;
+}
+
+export interface CpcbSubIndexResult {
+  readonly pollutant: PollutantKey;
+  readonly label: string;
+  readonly concentration: number;
+  readonly unit: string;
+  readonly subIndex: number;
+}
+
+export interface CpcbAqiResult {
+  readonly aqi: number;
+  readonly band: CpcbBand;
+  readonly label: string;
+  readonly hindiLabel: string;
+  readonly rangeLabel: string;
+  readonly iconKey: 'wind' | 'leaf' | 'cloud-sun' | 'alert-triangle' | 'shield-alert' | 'flame';
+  readonly m3Shape: M3ShapeName;
+  readonly dominantPollutant: PollutantKey;
+  readonly dominantLabel: string;
+  readonly healthHeadline: string;
+  readonly hindiHeadline: string;
+  readonly subIndices: readonly CpcbSubIndexResult[];
+}
+
+export interface HourlyAirSlot {
+  readonly isoTime: string;
+  readonly hourLabel: string;
+  readonly aqi: number;
+  readonly pm25: number;
+  readonly band: CpcbBand;
+  readonly windSpeedKmh: number;
+  readonly temperatureC: number;
+}
+
+export interface CleanAirWindow {
+  readonly startHourLabel: string;
+  readonly endHourLabel: string;
+  readonly avgAqi: number;
+  readonly avgPm25: number;
+  readonly peakPm25: number;
+  readonly exposureReductionPct: number;
+  readonly summary: string;
+  readonly hindiSummary: string;
+}
+
+export interface WeatherSnapshot {
+  readonly temperatureC: number;
+  readonly humidityPct: number;
+  readonly windSpeedKmh: number;
+  readonly inversionRisk: 'low' | 'moderate' | 'high';
+}
+
+export interface AirQualityAssessment {
+  readonly city: CityLocation;
+  readonly updatedAtIso: string;
+  readonly updatedAtLabel: string;
+  readonly dataSourceLabel: string;
+  readonly isCachedFallback: boolean;
+  readonly cpcb: CpcbAqiResult;
+  readonly pollutants: PollutantReadings;
+  readonly weather: WeatherSnapshot;
+  readonly hourly24h: readonly HourlyAirSlot[];
+  readonly bestWindow: CleanAirWindow;
+}
+
+export interface ActionTriageItem {
+  readonly id: string;
+  readonly category: 'outdoor' | 'commute' | 'home';
+  readonly title: string;
+  readonly hindiTitle: string;
+  readonly summary: string;
+  readonly hindiSummary: string;
+  readonly impactBadge: string;
+  readonly hindiImpactBadge: string;
+  readonly tone: 'tertiary' | 'primary' | 'secondary';
+}
+
+export interface ImpactMathEstimate {
+  readonly inhaledPm25SavedUg: number;
+  readonly exposureReductionPct: number;
+  readonly commuteCo2SavedKg: number;
+  readonly assumptions: readonly string[];
+}
+
+export const SUPPORTED_SPEECH_LOCALES = [
+  'en-IN',
+  'hi-IN',
+  'mr-IN',
+  'ta-IN',
+  'te-IN',
+  'bn-IN',
+  'gu-IN',
+  'kn-IN',
+  'ml-IN',
+  'pa-IN',
+] as const;
+
+export type SupportedSpeechLocale = (typeof SUPPORTED_SPEECH_LOCALES)[number];
+
+export const ALLOWED_AUDIO_MIMES = [
+  'audio/webm',
+  'audio/mp4',
+  'audio/ogg',
+  'audio/wav',
+  'audio/aac',
+] as const;
+
+export type AllowedAudioMime = (typeof ALLOWED_AUDIO_MIMES)[number];
+
+export interface VoiceAudioPayload {
+  readonly mimeType: AllowedAudioMime;
+  readonly dataBase64: string;
+  readonly durationMs?: number;
+}
+
+export interface AssistantStructuredResponse {
+  readonly transcript?: string;
+  readonly detectedLanguageCode?: SupportedSpeechLocale;
+  readonly answer: string;
+  readonly quickActions: readonly string[];
+  readonly whyThisMatters: string;
+  readonly estimatedImpact: string;
+  readonly modelUsed: string;
+  readonly mode: 'gemini' | 'deterministic_fallback';
+}
