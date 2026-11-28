@@ -3,6 +3,7 @@
 
 Built for **PromptWars: Virtual (Main Challenge 06: Urban Air Quality Assistant)** by Hack2skill & Google for Developers using **Google Antigravity** and **Google Gemini**.
 
+* **Live Deployed App (Netlify):** [https://vayuvatavran.netlify.app](https://vayuvatavran.netlify.app)
 * **Source Repository:** [https://github.com/VIKAS9793/vayuvatavran-air-assistant](https://github.com/VIKAS9793/vayuvatavran-air-assistant)
 * **Participation Demo Video (2m 23s Walkthrough):** [https://youtu.be/Fc_DZVrPsv4](https://youtu.be/Fc_DZVrPsv4)
 
@@ -109,7 +110,7 @@ npm test
 npm run build
 npm run dev
 ```
-Open `http://localhost:3000` in your browser.
+Open `http://localhost:3000` in your browser, or visit the live deployment at [https://vayuvatavran.netlify.app](https://vayuvatavran.netlify.app).
 
 ---
 
