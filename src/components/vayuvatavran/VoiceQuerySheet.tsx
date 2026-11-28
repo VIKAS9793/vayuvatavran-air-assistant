@@ -8,15 +8,10 @@ import { useVoiceCapture } from '@/hooks/useVoiceCapture';
 import type { AirQualityAssessment, LanguageCode, VoiceAudioPayload } from '@/types/airQuality';
 import { BottomSheet } from '@/components/m3e/Overlays';
 import { MorphingShape, LoadingIndicator } from '@/components/m3e/MorphingShape';
-import { SpeechToggleButton } from '@/components/m3e/SpeechToggleButton';
 import { PromptChip } from '@/components/m3e/Chips';
 import { M3Icon } from '@/components/m3e/M3Icon';
-import {
-  buildAiReplyShareText,
-  buildWhatsAppShareUrl,
-  stopSpeaking,
-  useSpeechReader,
-} from '@/utils/shareAndTts';
+import { VoiceReplyCard } from '@/components/vayuvatavran/VoiceReplyCard';
+import { stopSpeaking, useSpeechReader } from '@/utils/shareAndTts';
 
 interface VoiceQuerySheetProps {
   readonly open: boolean;
@@ -285,69 +280,20 @@ export function VoiceQuerySheet({
         </div>
 
         {latestTurn ? (
-          <div className="rounded-[24px] bg-[var(--md-sys-color-surface-container-lowest)] p-5 space-y-3 border border-[var(--md-sys-color-outline-variant)]/40 shadow-xs">
-            <div className="flex items-start justify-between gap-2">
-              <div className="text-xs font-semibold text-[var(--md-sys-color-primary)]">
-                {isHi ? 'आपने पूछा:' : 'You asked:'}{' '}
-                <span className="text-[var(--md-sys-color-on-surface)]">
-                  &ldquo;{latestTurn.question}&rdquo;
-                </span>
-              </div>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <a
-                  href={buildWhatsAppShareUrl(
-                    buildAiReplyShareText(
-                      latestTurn.question,
-                      latestTurn.response,
-                      assessment?.city.name ?? 'India',
-                      language
-                    )
-                  )}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label="Share answer on WhatsApp"
-                  className="w-8 h-8 rounded-full bg-[#1b7a43] text-white inline-flex items-center justify-center"
-                >
-                  <M3Icon name="share" filled size={15} />
-                </a>
-                {tts.supported ? (
-                  <SpeechToggleButton
-                    active={tts.activeId === latestTurn.id}
-                    onToggle={() =>
-                      tts.toggleSpeak(
-                        latestTurn.id,
-                        `${latestTurn.response.answer}. ${latestTurn.response.quickActions.join('. ')}`,
-                        latestTurn.response.detectedLanguageCode ?? language
-                      )
-                    }
-                    listenLabel={isHi ? 'फिर सुनें' : 'Listen'}
-                    stopLabel={isHi ? 'रोकें' : 'Stop'}
-                    className="min-h-[32px] px-3 text-xs"
-                  />
-                ) : null}
-              </div>
-            </div>
-
-            <p className="m3e-body text-[var(--md-sys-color-on-surface)]">
-              {latestTurn.response.answer}
-            </p>
-
-            {latestTurn.response.quickActions.length > 0 ? (
-              <ul className="space-y-1.5">
-                {latestTurn.response.quickActions.map((act) => (
-                  <li key={act} className="flex items-start gap-2 text-xs sm:text-sm">
-                    <M3Icon
-                      name="check_circle"
-                      filled
-                      size={16}
-                      className="mt-0.5 text-[var(--md-sys-color-success)] shrink-0"
-                    />
-                    <span>{act}</span>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-          </div>
+          <VoiceReplyCard
+            turn={latestTurn}
+            cityName={assessment?.city.name ?? 'India'}
+            language={language}
+            ttsSupported={tts.supported}
+            isSpeaking={tts.activeId === latestTurn.id}
+            onToggleSpeak={() =>
+              tts.toggleSpeak(
+                latestTurn.id,
+                `${latestTurn.response.answer}. ${latestTurn.response.quickActions.join('. ')}`,
+                latestTurn.response.detectedLanguageCode ?? language
+              )
+            }
+          />
         ) : null}
 
         <div className="space-y-2">

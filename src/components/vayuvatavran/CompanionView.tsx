@@ -12,6 +12,7 @@ import { useVoiceCapture } from '@/hooks/useVoiceCapture';
 import { LoadingIndicator, MorphingShape } from '@/components/m3e/MorphingShape';
 import { TonalCard, ExpandableCard } from '@/components/m3e/TonalCard';
 import { SpeechToggleButton } from '@/components/m3e/SpeechToggleButton';
+import { WhatsAppShareLink } from '@/components/m3e/WhatsAppShareLink';
 import { PromptChip } from '@/components/m3e/Chips';
 import { M3Icon } from '@/components/m3e/M3Icon';
 import { MAX_VOICE_RECORDING_MS } from '@/utils/audioRecorder';
@@ -177,7 +178,8 @@ export function CompanionView({
                   >
                     <M3Icon name="content_copy" size={16} />
                   </button>
-                  <a
+                  <WhatsAppShareLink
+                    variant="subtle-icon"
                     href={buildWhatsAppShareUrl(
                       buildAiReplyShareText(
                         turn.question,
@@ -186,14 +188,9 @@ export function CompanionView({
                         language
                       )
                     )}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label={isHi ? 'व्हाट्सऐप पर साझा करें' : 'Share answer on WhatsApp'}
+                    ariaLabel={isHi ? 'व्हाट्सऐप पर साझा करें' : 'Share answer on WhatsApp'}
                     title={isHi ? 'व्हाट्सऐप पर साझा करें' : 'Share on WhatsApp'}
-                    className="w-8 h-8 rounded-full bg-[#1b7a43]/15 text-[#1b7a43] dark:text-[#79da9f] flex items-center justify-center cursor-pointer hover:bg-[#1b7a43]/25"
-                  >
-                    <M3Icon name="share" filled size={15} />
-                  </a>
+                  />
                   {tts.supported ? (
                     <SpeechToggleButton
                       compactIconOnly

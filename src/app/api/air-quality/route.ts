@@ -1,11 +1,11 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { DEFAULT_CITY, inferLandmarkKey, isWithinIndiaBounds } from '@/data/indianCities';
+import { fetchAirQualityAssessment } from '@/services/openMeteo';
 import {
-  fetchAirQualityAssessment,
   reverseGeocodeIndiaLocality,
   searchIndianCities,
-} from '@/services/openMeteo';
+} from '@/services/indiaGeocoding';
 
 const coordsSchema = z.object({
   id: z.string().trim().min(1).max(80).optional(),

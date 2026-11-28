@@ -11,6 +11,7 @@ import { getRoutineChecklistItems } from '@/data/familyGuidanceContent';
 import { ButtonGroup, type ButtonGroupOption } from '@/components/m3e/ButtonGroup';
 import { TonalCard, ExpandableCard } from '@/components/m3e/TonalCard';
 import { SpeechToggleButton } from '@/components/m3e/SpeechToggleButton';
+import { WhatsAppShareLink } from '@/components/m3e/WhatsAppShareLink';
 import { M3Icon } from '@/components/m3e/M3Icon';
 import { M3ExpressiveIllustration } from '@/components/m3e/M3ExpressiveIllustration';
 import {
@@ -93,15 +94,12 @@ export function ImpactLedgerView({
                 onChange={setPeriod}
               />
 
-              <a
+              <WhatsAppShareLink
                 href={whatsAppHref}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="m3e-pressable min-h-[46px] px-4 rounded-full bg-[#1b7a43] text-white inline-flex items-center gap-2 text-sm font-semibold cursor-pointer hover:brightness-110"
-              >
-                <M3Icon name="share" filled size={18} />
-                <span>{isHi ? 'व्हाट्सऐप शेयर' : 'Share on WhatsApp'}</span>
-              </a>
+                ariaLabel={isHi ? 'व्हाट्सऐप शेयर' : 'Share on WhatsApp'}
+                label={isHi ? 'व्हाट्सऐप शेयर' : 'Share on WhatsApp'}
+                className="min-h-[46px] px-4 text-sm"
+              />
 
               {tts.supported ? (
                 <SpeechToggleButton

@@ -8,16 +8,17 @@ import type {
 } from '@/types/airQuality';
 import { calculateCpcbAqi } from '@/utils/cpcbAqi';
 import { TtlBoundedCache } from '@/utils/boundedCache';
-import { inferLandmarkKey, isWithinIndiaBounds } from '@/data/indianCities';
+import {
+  fetchOptionalWaqiGroundStation,
+  type WaqiStationReading,
+} from '@/services/indiaGeocoding';
+
+export { reverseGeocodeIndiaLocality, searchIndianCities } from '@/services/indiaGeocoding';
 
 const CACHE_TTL_MS = 15 * 60 * 1000;
 const MAX_CACHE_ENTRIES = 100;
 
 const telemetryCache = new TtlBoundedCache<string, AirQualityAssessment>(
-  MAX_CACHE_ENTRIES,
-  CACHE_TTL_MS
-);
-const geocodeCache = new TtlBoundedCache<string, readonly CityLocation[]>(
   MAX_CACHE_ENTRIES,
   CACHE_TTL_MS
 );
@@ -43,38 +44,6 @@ interface OpenMeteoWeatherResponse {
   };
 }
 
-interface OpenMeteoGeocodeResponse {
-  readonly results?: readonly {
-    readonly id: number;
-    readonly name: string;
-    readonly admin1?: string;
-    readonly country_code?: string;
-    readonly latitude: number;
-    readonly longitude: number;
-  }[];
-}
-
-interface BigDataCloudReverseResponse {
-  readonly city?: string;
-  readonly locality?: string;
-  readonly principalSubdivision?: string;
-  readonly countryCode?: string;
-}
-
-interface WaqiGeoResponse {
-  readonly status?: string;
-  readonly data?: {
-    readonly city?: { readonly name?: string };
-    readonly iaqi?: {
-      readonly pm25?: { readonly v?: number };
-      readonly pm10?: { readonly v?: number };
-      readonly no2?: { readonly v?: number };
-      readonly so2?: { readonly v?: number };
-      readonly o3?: { readonly v?: number };
-    };
-  };
-}
-
 function formatHourIst(isoTime: string): string {
   const hourPart = isoTime.split('T')[1]?.slice(0, 2);
   const hourNum = Number(hourPart);
@@ -86,8 +55,7 @@ function formatHourIst(isoTime: string): string {
 }
 
 function getCurrentIstIndex(times: readonly string[]): number {
-  const now = new Date();
-  const istMs = now.getTime() + 5.5 * 60 * 60 * 1000;
+  const istMs = Date.now() + 5.5 * 60 * 60 * 1000;
   const istIsoPrefix = new Date(istMs).toISOString().slice(0, 13);
   const exactIdx = times.findIndex((t) => t.startsWith(istIsoPrefix));
   if (exactIdx >= 0) return exactIdx;
@@ -111,69 +79,10 @@ function readNearestValidVal(
   return 0;
 }
 
-export function computeBestCleanAirWindow(hourly: readonly HourlyAirSlot[]): CleanAirWindow {
-  if (hourly.length === 0) {
-    throw new Error('Hourly forecast data is missing for clean-air window calculation.');
-  }
-
-  let peakPm25 = hourly[0]!.pm25;
-  for (const slot of hourly) {
-    if (slot.pm25 > peakPm25) peakPm25 = slot.pm25;
-  }
-
-  const wakingIndices: number[] = [];
-  hourly.forEach((slot, idx) => {
-    const hourNum = Number(slot.isoTime.split('T')[1]?.slice(0, 2) ?? '12');
-    if (hourNum >= 7 && hourNum <= 21) {
-      wakingIndices.push(idx);
-    }
-  });
-
-  let bestStartIdx = 0;
-  let lowestAvgPm25 = Number.POSITIVE_INFINITY;
-
-  const candidateStarts =
-    wakingIndices.length >= 3
-      ? wakingIndices.filter((i) => i + 2 < hourly.length)
-      : hourly.map((_, i) => i).filter((i) => i + 2 < hourly.length);
-
-  for (const idx of candidateStarts) {
-    const s0 = hourly[idx]!;
-    const s1 = hourly[idx + 1]!;
-    const s2 = hourly[idx + 2]!;
-    const avgPm = (s0.pm25 + s1.pm25 + s2.pm25) / 3;
-    if (avgPm < lowestAvgPm25) {
-      lowestAvgPm25 = avgPm;
-      bestStartIdx = idx;
-    }
-  }
-
-  const w0 = hourly[bestStartIdx]!;
-  const w1 = hourly[bestStartIdx + 1] ?? w0;
-  const w2 = hourly[bestStartIdx + 2] ?? w1;
-  const wEnd = hourly[bestStartIdx + 3] ?? w2;
-
-  const avgAqi = Math.round((w0.aqi + w1.aqi + w2.aqi) / 3);
-  const avgPm25 = Math.round((w0.pm25 + w1.pm25 + w2.pm25) / 3);
-  const reduction =
-    peakPm25 > 0 ? Math.min(68, Math.max(8, Math.round(((peakPm25 - avgPm25) / peakPm25) * 100))) : 15;
-
-  return {
-    startHourLabel: w0.hourLabel,
-    endHourLabel: wEnd.hourLabel,
-    avgAqi,
-    avgPm25,
-    peakPm25: Math.round(peakPm25),
-    exposureReductionPct: reduction,
-    summary: `Cleaner breeze window: ${w0.hourLabel}-${wEnd.hourLabel} (expected score ${avgAqi}, about ${reduction}% fresher than peak haze hours).`,
-    hindiSummary: `आज साफ हवा और खिड़की खोलने का सबसे अच्छा समय ${w0.hourLabel}-${wEnd.hourLabel} है (पीक धुंध से ~${reduction}% बेहतर)।`,
-  };
-}
-
 function extractPollutantsAt(
   hourly: OpenMeteoAirResponse['hourly'],
   idx: number,
-  waqiOverride?: { readonly pm25?: number; readonly pm10?: number } | null
+  waqiOverride?: WaqiStationReading | null
 ): PollutantReadings {
   const pm25 =
     typeof waqiOverride?.pm25 === 'number' && Number.isFinite(waqiOverride.pm25)
@@ -194,122 +103,101 @@ function extractPollutantsAt(
   };
 }
 
+function buildWeatherSnapshot(
+  hourly: OpenMeteoWeatherResponse['hourly'],
+  idx: number
+): WeatherSnapshot {
+  const windSpeedKmh = Number(readNearestValidVal(hourly?.wind_speed_10m, idx).toFixed(1));
+  const humidityPct = Math.round(readNearestValidVal(hourly?.relative_humidity_2m, idx));
+  const temperatureC = Number(readNearestValidVal(hourly?.temperature_2m, idx).toFixed(1));
+  const inversionRisk: WeatherSnapshot['inversionRisk'] =
+    windSpeedKmh < 7 && (temperatureC < 22 || humidityPct > 65)
+      ? 'high'
+      : windSpeedKmh < 12
+      ? 'moderate'
+      : 'low';
+
+  return { temperatureC, humidityPct, windSpeedKmh, inversionRisk };
+}
+
+function buildHourlyForecastSlots(
+  aqHourly: OpenMeteoAirResponse['hourly'],
+  weatherHourly: OpenMeteoWeatherResponse['hourly'],
+  times: readonly string[],
+  startIdx: number
+): HourlyAirSlot[] {
+  const slots: HourlyAirSlot[] = [];
+  const endIdx = Math.min(times.length, startIdx + 24);
+  for (let i = startIdx; i < endIdx; i++) {
+    const isoTime = times[i]!;
+    const pollutants = extractPollutantsAt(aqHourly, i);
+    const cpcb = calculateCpcbAqi(pollutants);
+    slots.push({
+      isoTime,
+      hourLabel: formatHourIst(isoTime),
+      aqi: cpcb.aqi,
+      pm25: Number(pollutants.pm25.toFixed(1)),
+      band: cpcb.band,
+      windSpeedKmh: Number(readNearestValidVal(weatherHourly?.wind_speed_10m, i).toFixed(1)),
+      temperatureC: Number(readNearestValidVal(weatherHourly?.temperature_2m, i).toFixed(1)),
+    });
+  }
+  return slots;
+}
+
 /**
- * Resolves GPS coordinates strictly inside India to real Indian city & state names.
- * Returns null if coordinates are outside India.
+ * Identifies today's cleanest 3-hour daytime window (preferring waking hours 7 AM-9 PM)
+ * and calculates peak-vs-window exposure reduction percentage deterministically.
  */
-export async function reverseGeocodeIndiaLocality(
-  lat: number,
-  lon: number
-): Promise<{ name: string; state: string } | null> {
-  if (!isWithinIndiaBounds(lat, lon)) {
-    return null;
+export function computeBestCleanAirWindow(hourly: readonly HourlyAirSlot[]): CleanAirWindow {
+  if (hourly.length === 0) {
+    throw new Error('Hourly forecast data is missing for clean-air window calculation.');
   }
 
-  try {
-    const url = new URL('https://api.bigdatacloud.net/data/reverse-geocode-client');
-    url.searchParams.set('latitude', lat.toString());
-    url.searchParams.set('longitude', lon.toString());
-    url.searchParams.set('localityLanguage', 'en');
+  let peakPm25 = hourly[0]!.pm25;
+  for (const slot of hourly) {
+    if (slot.pm25 > peakPm25) peakPm25 = slot.pm25;
+  }
 
-    const res = await fetch(url.toString(), { signal: AbortSignal.timeout(4500) });
-    if (!res.ok) return { name: 'Current Location', state: 'India' };
+  const wakingIndices = hourly
+    .map((slot, idx) => ({ hour: Number(slot.isoTime.split('T')[1]?.slice(0, 2) ?? '12'), idx }))
+    .filter(({ hour }) => hour >= 7 && hour <= 21)
+    .map(({ idx }) => idx);
 
-    const data = (await res.json()) as BigDataCloudReverseResponse;
-    if (data.countryCode && data.countryCode !== 'IN') {
-      return null;
+  const candidateStarts =
+    wakingIndices.length >= 3
+      ? wakingIndices.filter((i) => i + 2 < hourly.length)
+      : hourly.map((_, i) => i).filter((i) => i + 2 < hourly.length);
+
+  let bestStartIdx = 0;
+  let lowestAvgPm25 = Number.POSITIVE_INFINITY;
+  for (const idx of candidateStarts) {
+    const avgPm = (hourly[idx]!.pm25 + hourly[idx + 1]!.pm25 + hourly[idx + 2]!.pm25) / 3;
+    if (avgPm < lowestAvgPm25) {
+      lowestAvgPm25 = avgPm;
+      bestStartIdx = idx;
     }
-
-    const city = data.city?.trim() || data.locality?.trim() || 'Current Location';
-    const locality = data.locality?.trim();
-    const displayName =
-      locality && locality !== city && !city.includes(locality)
-        ? `${locality}, ${city}`
-        : city;
-
-    return {
-      name: displayName,
-      state: data.principalSubdivision?.trim() || 'India',
-    };
-  } catch {
-    return { name: 'Current Location', state: 'India' };
-  }
-}
-
-async function fetchOptionalWaqiGroundStation(
-  lat: number,
-  lon: number
-): Promise<{ pm25?: number; pm10?: number; stationName?: string } | null> {
-  const token = process.env.WAQI_TOKEN?.trim();
-  if (!token || token.length < 8) return null;
-
-  try {
-    const res = await fetch(
-      `https://api.waqi.info/feed/geo:${lat.toFixed(4)};${lon.toFixed(4)}/?token=${encodeURIComponent(token)}`,
-      { signal: AbortSignal.timeout(4000) }
-    );
-    if (!res.ok) return null;
-
-    const json = (await res.json()) as WaqiGeoResponse;
-    if (json.status !== 'ok' || !json.data?.iaqi) return null;
-
-    return {
-      pm25: json.data.iaqi.pm25?.v,
-      pm10: json.data.iaqi.pm10?.v,
-      stationName: json.data.city?.name,
-    };
-  } catch {
-    return null;
-  }
-}
-
-export async function searchIndianCities(query: string): Promise<readonly CityLocation[]> {
-  const normalized = query.trim().toLowerCase();
-  if (normalized.length < 2) return [];
-
-  const cached = geocodeCache.getFresh(normalized);
-  if (cached) {
-    return cached;
   }
 
-  const url = new URL('https://geocoding-api.open-meteo.com/v1/search');
-  url.searchParams.set('name', query.trim());
-  url.searchParams.set('count', '15');
-  url.searchParams.set('language', 'en');
-  url.searchParams.set('format', 'json');
+  const w0 = hourly[bestStartIdx]!;
+  const w1 = hourly[bestStartIdx + 1] ?? w0;
+  const w2 = hourly[bestStartIdx + 2] ?? w1;
+  const wEnd = hourly[bestStartIdx + 3] ?? w2;
+  const avgAqi = Math.round((w0.aqi + w1.aqi + w2.aqi) / 3);
+  const avgPm25 = Math.round((w0.pm25 + w1.pm25 + w2.pm25) / 3);
+  const reduction =
+    peakPm25 > 0 ? Math.min(68, Math.max(8, Math.round(((peakPm25 - avgPm25) / peakPm25) * 100))) : 15;
 
-  const response = await fetch(url.toString(), {
-    headers: { Accept: 'application/json' },
-    signal: AbortSignal.timeout(7000),
-  });
-
-  if (!response.ok) {
-    throw new Error(`City search service responded with status ${response.status}`);
-  }
-
-  const json = (await response.json()) as OpenMeteoGeocodeResponse;
-  const seen = new Set<string>();
-  const indianOnly = (json.results ?? [])
-    .filter((item) => item.country_code === 'IN' && isWithinIndiaBounds(item.latitude, item.longitude))
-    .filter((item) => {
-      const key = `${item.name.toLowerCase()}|${(item.admin1 ?? '').toLowerCase()}`;
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    })
-    .slice(0, 6)
-    .map((item): CityLocation => ({
-      id: `geo-${item.id}`,
-      name: item.name,
-      hindiName: item.name,
-      state: item.admin1 ?? 'India',
-      latitude: Number(item.latitude.toFixed(4)),
-      longitude: Number(item.longitude.toFixed(4)),
-      landmarkKey: inferLandmarkKey(item.name, item.admin1 ?? ''),
-    }));
-
-  geocodeCache.set(normalized, indianOnly);
-  return indianOnly;
+  return {
+    startHourLabel: w0.hourLabel,
+    endHourLabel: wEnd.hourLabel,
+    avgAqi,
+    avgPm25,
+    peakPm25: Math.round(peakPm25),
+    exposureReductionPct: reduction,
+    summary: `Cleaner breeze window: ${w0.hourLabel}-${wEnd.hourLabel} (expected score ${avgAqi}, about ${reduction}% fresher than peak haze hours).`,
+    hindiSummary: `आज साफ हवा और खिड़की खोलने का सबसे अच्छा समय ${w0.hourLabel}-${wEnd.hourLabel} है (पीक धुंध से ~${reduction}% बेहतर)।`,
+  };
 }
 
 /**
@@ -328,10 +216,7 @@ export async function fetchAirQualityAssessment(
   const aqUrl = new URL('https://air-quality-api.open-meteo.com/v1/air-quality');
   aqUrl.searchParams.set('latitude', city.latitude.toString());
   aqUrl.searchParams.set('longitude', city.longitude.toString());
-  aqUrl.searchParams.set(
-    'hourly',
-    'pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,sulphur_dioxide,ozone'
-  );
+  aqUrl.searchParams.set('hourly', 'pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,sulphur_dioxide,ozone');
   aqUrl.searchParams.set('past_hours', '24');
   aqUrl.searchParams.set('forecast_days', '2');
   aqUrl.searchParams.set('timezone', 'Asia/Kolkata');
@@ -367,46 +252,9 @@ export async function fetchAirQualityAssessment(
 
     const currentIdx = getCurrentIstIndex(times);
     const currentPollutants = extractPollutantsAt(aqJson.hourly, currentIdx, waqiStation);
-
     const cpcb = calculateCpcbAqi(currentPollutants);
-    const windSpeedKmh = Number(
-      readNearestValidVal(weatherJson.hourly?.wind_speed_10m, currentIdx).toFixed(1)
-    );
-    const humidityPct = Math.round(
-      readNearestValidVal(weatherJson.hourly?.relative_humidity_2m, currentIdx)
-    );
-    const temperatureC = Number(
-      readNearestValidVal(weatherJson.hourly?.temperature_2m, currentIdx).toFixed(1)
-    );
-
-    const inversionRisk: WeatherSnapshot['inversionRisk'] =
-      windSpeedKmh < 7 && (temperatureC < 22 || humidityPct > 65)
-        ? 'high'
-        : windSpeedKmh < 12
-        ? 'moderate'
-        : 'low';
-
-    const hourly24h: HourlyAirSlot[] = [];
-    const endIdx = Math.min(times.length, currentIdx + 24);
-    for (let i = currentIdx; i < endIdx; i++) {
-      const isoTime = times[i]!;
-      const slotPollutants = extractPollutantsAt(aqJson.hourly, i);
-      const slotCpcb = calculateCpcbAqi(slotPollutants);
-      hourly24h.push({
-        isoTime,
-        hourLabel: formatHourIst(isoTime),
-        aqi: slotCpcb.aqi,
-        pm25: Number(slotPollutants.pm25.toFixed(1)),
-        band: slotCpcb.band,
-        windSpeedKmh: Number(
-          readNearestValidVal(weatherJson.hourly?.wind_speed_10m, i).toFixed(1)
-        ),
-        temperatureC: Number(
-          readNearestValidVal(weatherJson.hourly?.temperature_2m, i).toFixed(1)
-        ),
-      });
-    }
-
+    const weather = buildWeatherSnapshot(weatherJson.hourly, currentIdx);
+    const hourly24h = buildHourlyForecastSlots(aqJson.hourly, weatherJson.hourly, times, currentIdx);
     const bestWindow = computeBestCleanAirWindow(hourly24h);
     const now = new Date();
     const updatedAtLabel = new Intl.DateTimeFormat('en-IN', {
@@ -416,15 +264,13 @@ export async function fetchAirQualityAssessment(
       hour12: true,
     }).format(now);
 
-    const dataSourceLabel = waqiStation
-      ? `Live local station & forecast (${waqiStation.stationName ?? city.name})`
-      : 'Live local air check · Official India scale';
-
     const assessment: AirQualityAssessment = {
       city,
       updatedAtIso: now.toISOString(),
       updatedAtLabel: `${updatedAtLabel} IST`,
-      dataSourceLabel,
+      dataSourceLabel: waqiStation
+        ? `Live local station & forecast (${waqiStation.stationName ?? city.name})`
+        : 'Live local air check · Official India scale',
       isCachedFallback: false,
       cpcb,
       pollutants: {
@@ -435,12 +281,7 @@ export async function fetchAirQualityAssessment(
         coMgM3: Number(currentPollutants.coMgM3.toFixed(2)),
         o3: Number(currentPollutants.o3.toFixed(1)),
       },
-      weather: {
-        temperatureC,
-        humidityPct,
-        windSpeedKmh,
-        inversionRisk,
-      },
+      weather,
       hourly24h,
       bestWindow,
     };
@@ -458,4 +299,9 @@ export async function fetchAirQualityAssessment(
     }
     throw err;
   }
+}
+
+/** Clears cached telemetry entries (used in unit tests). */
+export function clearTelemetryCacheForTest(): void {
+  telemetryCache.clear();
 }

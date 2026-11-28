@@ -1,0 +1,190 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { GET as getHealth } from '@/app/api/health/route';
+import { GET as getAirQuality } from '@/app/api/air-quality/route';
+import { POST as postAssistant } from '@/app/api/assistant/route';
+import { clearGeocodeCacheForTest } from '@/services/indiaGeocoding';
+import { clearTelemetryCacheForTest } from '@/services/openMeteo';
+import { resetQuotaGuardrailsForTest } from '@/services/geminiAssistant';
+import { DEFAULT_CITY } from '@/data/indianCities';
+import { calculateCpcbAqi } from '@/utils/cpcbAqi';
+
+function buildRouteTestAssessment() {
+  const pollutants = { pm25: 102, pm10: 158, no2: 36, so2: 11, coMgM3: 0.9, o3: 34 };
+  return {
+    city: DEFAULT_CITY,
+    updatedAtIso: '2026-11-28T06:00:00.000Z',
+    updatedAtLabel: '11:30 AM IST',
+    dataSourceLabel: 'Live local air check',
+    isCachedFallback: false,
+    cpcb: calculateCpcbAqi(pollutants),
+    pollutants,
+    weather: { temperatureC: 27, humidityPct: 50, windSpeedKmh: 9, inversionRisk: 'moderate' as const },
+    hourly24h: [],
+    bestWindow: {
+      startHourLabel: '1 PM',
+      endHourLabel: '4 PM',
+      avgAqi: 132,
+      avgPm25: 64,
+      peakPm25: 118,
+      exposureReductionPct: 44,
+      summary: 'Cleaner breeze window: 1 PM-4 PM.',
+      hindiSummary: '1 PM-4 PM सबसे साफ समय है।',
+    },
+  };
+}
+
+describe('Next.js App Router API Integration & Security Suites', () => {
+  beforeEach(() => {
+    clearGeocodeCacheForTest();
+    clearTelemetryCacheForTest();
+    resetQuotaGuardrailsForTest();
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it('serves GET /api/health with status metadata and never leaks credentials', async () => {
+    vi.stubEnv('GEMINI_API_KEY', 'AIzaSyDummyIntegrationSecretShouldNotLeak123');
+    const res = await getHealth();
+    expect(res.status).toBe(200);
+
+    const bodyText = await res.text();
+    expect(bodyText).not.toContain('AIzaSy');
+    const json = JSON.parse(bodyText) as { status: string; aiConfigured: boolean; keyMode: string };
+    expect(json.status).toBe('ok');
+    expect(json.aiConfigured).toBe(true);
+    expect(json.keyMode).toBe('gemini_developer');
+  });
+
+  it('enforces India bounds, query validation, and IN-only geocoding on GET /api/air-quality', async () => {
+    const shortQueryRes = await getAirQuality(
+      new Request('https://vayuvatavran.netlify.app/api/air-quality?q=a')
+    );
+    expect(shortQueryRes.status).toBe(400);
+
+    const badCoordsRes = await getAirQuality(
+      new Request('https://vayuvatavran.netlify.app/api/air-quality?lat=140&lon=77')
+    );
+    expect(badCoordsRes.status).toBe(400);
+
+    const nonIndiaRes = await getAirQuality(
+      new Request('https://vayuvatavran.netlify.app/api/air-quality?lat=51.5072&lon=-0.1276')
+    );
+    expect(nonIndiaRes.status).toBe(422);
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            results: [
+              {
+                id: 1,
+                name: 'Patna',
+                admin1: 'Bihar',
+                country_code: 'IN',
+                latitude: 25.5941,
+                longitude: 85.1376,
+              },
+              {
+                id: 2,
+                name: 'Patna',
+                admin1: 'Scotland',
+                country_code: 'GB',
+                latitude: 55.36,
+                longitude: -4.49,
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      )
+    );
+
+    const searchRes = await getAirQuality(
+      new Request('https://vayuvatavran.netlify.app/api/air-quality?q=Patna')
+    );
+    expect(searchRes.status).toBe(200);
+    const searchJson = (await searchRes.json()) as {
+      results: Array<{ name: string; state: string; landmarkKey: string }>;
+    };
+    expect(searchJson.results).toHaveLength(1);
+    expect(searchJson.results[0]).toMatchObject({
+      name: 'Patna',
+      state: 'Bihar',
+      landmarkKey: 'odisha',
+    });
+  });
+
+  it('enforces CSRF protection, Zod validation, fallback structured output, and 429 rate limiting on POST /api/assistant', async () => {
+    const crossOriginReq = new Request('https://vayuvatavran.netlify.app/api/assistant', {
+      method: 'POST',
+      headers: {
+        host: 'vayuvatavran.netlify.app',
+        origin: 'https://evil-site.example',
+        'sec-fetch-site': 'cross-site',
+      },
+      body: JSON.stringify({}),
+    });
+    expect((await postAssistant(crossOriginReq)).status).toBe(403);
+
+    const invalidJsonReq = new Request('https://vayuvatavran.netlify.app/api/assistant', {
+      method: 'POST',
+      headers: {
+        host: 'vayuvatavran.netlify.app',
+        origin: 'https://vayuvatavran.netlify.app',
+        'x-forwarded-for': '198.51.100.10',
+      },
+      body: '{invalid-json',
+    });
+    expect((await postAssistant(invalidJsonReq)).status).toBe(400);
+
+    vi.stubEnv('GEMINI_API_KEY', '');
+    const validPayload = {
+      question: 'Can my child play outside in Mumbai today?',
+      profile: 'kids',
+      language: 'en',
+      assessment: buildRouteTestAssessment(),
+    };
+
+    const okReq = new Request('https://vayuvatavran.netlify.app/api/assistant', {
+      method: 'POST',
+      headers: {
+        host: 'vayuvatavran.netlify.app',
+        origin: 'https://vayuvatavran.netlify.app',
+        'content-type': 'application/json',
+        'x-forwarded-for': '198.51.100.10',
+      },
+      body: JSON.stringify(validPayload),
+    });
+    const okRes = await postAssistant(okReq);
+    expect(okRes.status).toBe(200);
+    const okJson = (await okRes.json()) as {
+      answer: string;
+      quickActions: string[];
+      mode: string;
+    };
+    expect(okJson.answer).toContain('Mumbai');
+    expect(okJson.quickActions).toHaveLength(3);
+    expect(okJson.mode).toBe('deterministic_fallback');
+
+    let rateLimitedStatus = 200;
+    for (let i = 0; i < 16; i++) {
+      const burstReq = new Request('https://vayuvatavran.netlify.app/api/assistant', {
+        method: 'POST',
+        headers: {
+          host: 'vayuvatavran.netlify.app',
+          origin: 'https://vayuvatavran.netlify.app',
+          'content-type': 'application/json',
+          'x-forwarded-for': '198.51.100.99',
+        },
+        body: JSON.stringify(validPayload),
+      });
+      const r = await postAssistant(burstReq);
+      rateLimitedStatus = r.status;
+    }
+    expect(rateLimitedStatus).toBe(429);
+  });
+});
