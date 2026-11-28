@@ -165,181 +165,101 @@ export function isWithinIndiaBounds(lat: number, lon: number): boolean {
   return lat >= 6.0 && lat <= 37.6 && lon >= 68.0 && lon <= 97.5;
 }
 
+interface LandmarkMatchRule {
+  readonly key: CityLandmarkKey;
+  readonly cityTerms: readonly string[];
+  readonly stateTerms?: readonly string[];
+}
+
+const LANDMARK_MATCH_RULES: readonly LandmarkMatchRule[] = [
+  { key: 'mumbai', cityTerms: ['mumbai', 'thane', 'navi mumbai', 'konkan'] },
+  { key: 'pune', cityTerms: ['pune', 'nashik', 'nagpur'], stateTerms: ['maharashtra'] },
+  {
+    key: 'delhi',
+    cityTerms: ['delhi', 'noida', 'gurugram', 'gurgaon', 'faridabad', 'ghaziabad'],
+    stateTerms: ['delhi'],
+  },
+  { key: 'agra', cityTerms: ['agra', 'mathura', 'firozabad'] },
+  {
+    key: 'lucknow',
+    cityTerms: ['lucknow', 'kanpur', 'varanasi', 'prayagraj', 'ayodhya'],
+    stateTerms: ['uttar pradesh'],
+  },
+  {
+    key: 'jaipur',
+    cityTerms: ['jaipur', 'udaipur', 'jodhpur', 'ajmer', 'kota', 'bikaner'],
+    stateTerms: ['rajasthan'],
+  },
+  {
+    key: 'hyderabad',
+    cityTerms: ['hyderabad', 'warangal', 'visakhapatnam', 'vijayawada'],
+    stateTerms: ['telangana', 'andhra pradesh'],
+  },
+  {
+    key: 'bengaluru',
+    cityTerms: ['bengaluru', 'bangalore', 'mysuru', 'mysore', 'mangaluru', 'hubballi'],
+    stateTerms: ['karnataka'],
+  },
+  {
+    key: 'chennai',
+    cityTerms: ['chennai', 'madurai', 'coimbatore', 'tiruchirappalli', 'puducherry'],
+    stateTerms: ['tamil nadu', 'puducherry'],
+  },
+  {
+    key: 'kolkata',
+    cityTerms: ['kolkata', 'howrah', 'siliguri', 'durgapur'],
+    stateTerms: ['west bengal'],
+  },
+  {
+    key: 'ahmedabad',
+    cityTerms: ['ahmedabad', 'surat', 'vadodara', 'rajkot', 'gandhinagar'],
+    stateTerms: ['gujarat'],
+  },
+  {
+    key: 'kochi',
+    cityTerms: ['kochi', 'thiruvananthapuram', 'kozhikode', 'thrissur', 'panaji'],
+    stateTerms: ['kerala', 'goa'],
+  },
+  {
+    key: 'chandigarh',
+    cityTerms: ['chandigarh', 'mohali', 'panchkula'],
+    stateTerms: ['chandigarh'],
+  },
+  {
+    key: 'punjab',
+    cityTerms: ['amritsar', 'ludhiana', 'jalandhar', 'patiala', 'rohtak'],
+    stateTerms: ['punjab', 'haryana'],
+  },
+  {
+    key: 'northeast',
+    cityTerms: ['guwahati', 'shillong', 'imphal', 'aizawl', 'kohima', 'agartala', 'itanagar'],
+    stateTerms: ['assam', 'meghalaya', 'manipur', 'nagaland', 'tripura', 'mizoram', 'arunachal'],
+  },
+  {
+    key: 'himalayas',
+    cityTerms: ['shimla', 'manali', 'dehradun', 'nainital', 'rishikesh', 'srinagar', 'jammu', 'leh', 'gangtok'],
+    stateTerms: ['himachal', 'uttarakhand', 'jammu', 'kashmir', 'ladakh', 'sikkim'],
+  },
+  {
+    key: 'odisha',
+    cityTerms: ['bhubaneswar', 'puri', 'cuttack', 'rourkela', 'patna', 'gaya'],
+    stateTerms: ['odisha', 'bihar', 'jharkhand'],
+  },
+];
+
+/**
+ * Matches any Indian city or state name to its authentic regional SVG skyline key.
+ */
 export function inferLandmarkKey(cityName: string, stateName = ''): CityLandmarkKey {
   const city = cityName.toLowerCase();
   const state = stateName.toLowerCase();
 
-  if (city.includes('mumbai') || city.includes('thane') || city.includes('navi mumbai') || city.includes('konkan')) {
-    return 'mumbai';
-  }
-  if (city.includes('pune') || city.includes('nashik') || city.includes('nagpur') || state.includes('maharashtra')) {
-    return 'pune';
-  }
-  if (
-    city.includes('delhi') ||
-    city.includes('noida') ||
-    city.includes('gurugram') ||
-    city.includes('gurgaon') ||
-    city.includes('faridabad') ||
-    city.includes('ghaziabad') ||
-    state.includes('delhi')
-  ) {
-    return 'delhi';
-  }
-  if (city.includes('agra') || city.includes('mathura') || city.includes('firozabad')) {
-    return 'agra';
-  }
-  if (
-    city.includes('lucknow') ||
-    city.includes('kanpur') ||
-    city.includes('varanasi') ||
-    city.includes('prayagraj') ||
-    city.includes('ayodhya') ||
-    state.includes('uttar pradesh')
-  ) {
-    return 'lucknow';
-  }
-  if (
-    city.includes('jaipur') ||
-    city.includes('udaipur') ||
-    city.includes('jodhpur') ||
-    city.includes('ajmer') ||
-    city.includes('kota') ||
-    city.includes('bikaner') ||
-    state.includes('rajasthan')
-  ) {
-    return 'jaipur';
-  }
-  if (
-    city.includes('hyderabad') ||
-    city.includes('warangal') ||
-    city.includes('visakhapatnam') ||
-    city.includes('vijayawada') ||
-    state.includes('telangana') ||
-    state.includes('andhra pradesh')
-  ) {
-    return 'hyderabad';
-  }
-  if (
-    city.includes('bengaluru') ||
-    city.includes('bangalore') ||
-    city.includes('mysuru') ||
-    city.includes('mysore') ||
-    city.includes('mangaluru') ||
-    city.includes('hubballi') ||
-    state.includes('karnataka')
-  ) {
-    return 'bengaluru';
-  }
-  if (
-    city.includes('chennai') ||
-    city.includes('madurai') ||
-    city.includes('coimbatore') ||
-    city.includes('tiruchirappalli') ||
-    city.includes('puducherry') ||
-    state.includes('tamil nadu') ||
-    state.includes('puducherry')
-  ) {
-    return 'chennai';
-  }
-  if (
-    city.includes('kolkata') ||
-    city.includes('howrah') ||
-    city.includes('siliguri') ||
-    city.includes('durgapur') ||
-    state.includes('west bengal')
-  ) {
-    return 'kolkata';
-  }
-  if (
-    city.includes('ahmedabad') ||
-    city.includes('surat') ||
-    city.includes('vadodara') ||
-    city.includes('rajkot') ||
-    city.includes('gandhinagar') ||
-    state.includes('gujarat')
-  ) {
-    return 'ahmedabad';
-  }
-  if (
-    city.includes('kochi') ||
-    city.includes('thiruvananthapuram') ||
-    city.includes('kozhikode') ||
-    city.includes('thrissur') ||
-    state.includes('kerala') ||
-    state.includes('goa') ||
-    city.includes('panaji')
-  ) {
-    return 'kochi';
-  }
-  if (
-    city.includes('chandigarh') ||
-    city.includes('mohali') ||
-    city.includes('panchkula') ||
-    state.includes('chandigarh')
-  ) {
-    return 'chandigarh';
-  }
-  if (
-    city.includes('amritsar') ||
-    city.includes('ludhiana') ||
-    city.includes('jalandhar') ||
-    city.includes('patiala') ||
-    city.includes('rohtak') ||
-    state.includes('punjab') ||
-    state.includes('haryana')
-  ) {
-    return 'punjab';
-  }
-  if (
-    city.includes('guwahati') ||
-    city.includes('shillong') ||
-    city.includes('imphal') ||
-    city.includes('aizawl') ||
-    city.includes('kohima') ||
-    city.includes('agartala') ||
-    city.includes('itanagar') ||
-    state.includes('assam') ||
-    state.includes('meghalaya') ||
-    state.includes('manipur') ||
-    state.includes('nagaland') ||
-    state.includes('tripura') ||
-    state.includes('mizoram') ||
-    state.includes('arunachal')
-  ) {
-    return 'northeast';
-  }
-  if (
-    city.includes('shimla') ||
-    city.includes('manali') ||
-    city.includes('dehradun') ||
-    city.includes('nainital') ||
-    city.includes('rishikesh') ||
-    city.includes('srinagar') ||
-    city.includes('jammu') ||
-    city.includes('leh') ||
-    city.includes('gangtok') ||
-    state.includes('himachal') ||
-    state.includes('uttarakhand') ||
-    state.includes('jammu') ||
-    state.includes('kashmir') ||
-    state.includes('ladakh') ||
-    state.includes('sikkim')
-  ) {
-    return 'himalayas';
-  }
-  if (
-    city.includes('bhubaneswar') ||
-    city.includes('puri') ||
-    city.includes('cuttack') ||
-    city.includes('rourkela') ||
-    city.includes('patna') ||
-    city.includes('gaya') ||
-    state.includes('odisha') ||
-    state.includes('bihar') ||
-    state.includes('jharkhand')
-  ) {
-    return 'odisha';
+  for (const rule of LANDMARK_MATCH_RULES) {
+    const matchedCity = rule.cityTerms.some((term) => city.includes(term));
+    const matchedState = rule.stateTerms?.some((term) => state.includes(term)) ?? false;
+    if (matchedCity || matchedState) {
+      return rule.key;
+    }
   }
   return 'generic';
 }

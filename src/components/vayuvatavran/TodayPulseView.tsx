@@ -9,8 +9,10 @@ import type {
 } from '@/types/airQuality';
 import type { M3ShapeName } from '@/design/shapes';
 import { buildPersonalizedTriage, calculateHouseholdImpact } from '@/utils/impactMath';
+import { HOUSEHOLD_PROFILES, getQuickFamilyPrompts } from '@/data/familyGuidanceContent';
 import { ButtonGroup, type ButtonGroupOption } from '@/components/m3e/ButtonGroup';
 import { TonalCard, ExpandableCard } from '@/components/m3e/TonalCard';
+import { SpeechToggleButton } from '@/components/m3e/SpeechToggleButton';
 import { PromptChip } from '@/components/m3e/Chips';
 import { M3Icon } from '@/components/m3e/M3Icon';
 import { M3ExpressiveIllustration } from '@/components/m3e/M3ExpressiveIllustration';
@@ -76,21 +78,13 @@ export function TodayPulseView({
     windowRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
-  const profileOptions: readonly ButtonGroupOption<HouseholdProfileId>[] = isHi
-    ? [
-        { id: 'general', label: 'सामान्य परिवार', icon: <M3Icon name="groups" filled={profile === 'general'} size={18} /> },
-        { id: 'kids', label: 'बच्चे व शिशु', icon: <M3Icon name="child_care" filled={profile === 'kids'} size={18} /> },
-        { id: 'asthma', label: 'अस्थमा / संवेदनशील', icon: <M3Icon name="pulmonology" filled={profile === 'asthma'} size={18} /> },
-        { id: 'elderly', label: 'बुजुर्ग देखभाल', icon: <M3Icon name="elderly" filled={profile === 'elderly'} size={18} /> },
-        { id: 'commuter', label: 'दैनिक यात्री', icon: <M3Icon name="directions_transit" filled={profile === 'commuter'} size={18} /> },
-      ]
-    : [
-        { id: 'general', label: 'General Family', icon: <M3Icon name="groups" filled={profile === 'general'} size={18} /> },
-        { id: 'kids', label: 'Kids & Infants', icon: <M3Icon name="child_care" filled={profile === 'kids'} size={18} /> },
-        { id: 'asthma', label: 'Asthma / Sensitive', icon: <M3Icon name="pulmonology" filled={profile === 'asthma'} size={18} /> },
-        { id: 'elderly', label: 'Elderly Care', icon: <M3Icon name="elderly" filled={profile === 'elderly'} size={18} /> },
-        { id: 'commuter', label: 'Daily Commuter', icon: <M3Icon name="directions_transit" filled={profile === 'commuter'} size={18} /> },
-      ];
+  const profileOptions: readonly ButtonGroupOption<HouseholdProfileId>[] = HOUSEHOLD_PROFILES.map(
+    (item) => ({
+      id: item.id,
+      label: isHi ? item.hiLabel : item.enLabel,
+      icon: <M3Icon name={item.iconName} filled={profile === item.id} size={18} />,
+    })
+  );
 
   const triage = assessment ? buildPersonalizedTriage(assessment, profile) : [];
   const impact = assessment
@@ -102,19 +96,7 @@ export function TodayPulseView({
       )
     : null;
 
-  const quickPrompts = isHi
-    ? [
-        'क्या आज मेरा बच्चा बाहर खेल सकता है?',
-        'आज ऑफिस जाने की योजना कैसे बनाऊं?',
-        'अभी घर की हवा साफ करने के लिए क्या करूं?',
-        'मेरे परिवार के लिए आज की दिनचर्या बनाएं',
-      ]
-    : [
-        'Can my child play outside today?',
-        'How should I plan my commute?',
-        'What can I do at home right now?',
-        'Create a simple daily plan for my family',
-      ];
+  const quickPrompts = getQuickFamilyPrompts(language, 'home');
 
   return (
     <div className="space-y-6">
@@ -168,9 +150,9 @@ export function TodayPulseView({
               </h2>
               <div className="flex items-center gap-2">
                 {tts.supported ? (
-                  <button
-                    type="button"
-                    onClick={() => {
+                  <SpeechToggleButton
+                    active={tts.activeId === 'today-steps'}
+                    onToggle={() => {
                       const stepsText = triage
                         .map((item, i) =>
                           isHi
@@ -180,28 +162,10 @@ export function TodayPulseView({
                         .join(' ');
                       tts.toggleSpeak('today-steps', stepsText, language);
                     }}
-                    aria-pressed={tts.activeId === 'today-steps'}
-                    className={`m3e-pressable inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs sm:text-sm font-semibold cursor-pointer ${
-                      tts.activeId === 'today-steps'
-                        ? 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)]'
-                        : 'bg-[var(--md-sys-color-surface-container-high)] text-[var(--md-sys-color-on-surface)]'
-                    }`}
-                  >
-                    <M3Icon
-                      name={tts.activeId === 'today-steps' ? 'volume_off' : 'volume_up'}
-                      filled
-                      size={16}
-                    />
-                    <span>
-                      {tts.activeId === 'today-steps'
-                        ? isHi
-                          ? 'रोकें'
-                          : 'Stop'
-                        : isHi
-                        ? 'सुनें'
-                        : 'Listen'}
-                    </span>
-                  </button>
+                    listenLabel={isHi ? 'सुनें' : 'Listen'}
+                    stopLabel={isHi ? 'रोकें' : 'Stop'}
+                    className="px-3 py-1.5 text-xs sm:text-sm"
+                  />
                 ) : null}
                 <button
                   type="button"

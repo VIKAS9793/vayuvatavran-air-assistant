@@ -7,8 +7,10 @@ import type {
   LanguageCode,
 } from '@/types/airQuality';
 import { calculateHouseholdImpact } from '@/utils/impactMath';
+import { getRoutineChecklistItems } from '@/data/familyGuidanceContent';
 import { ButtonGroup, type ButtonGroupOption } from '@/components/m3e/ButtonGroup';
 import { TonalCard, ExpandableCard } from '@/components/m3e/TonalCard';
+import { SpeechToggleButton } from '@/components/m3e/SpeechToggleButton';
 import { M3Icon } from '@/components/m3e/M3Icon';
 import { M3ExpressiveIllustration } from '@/components/m3e/M3ExpressiveIllustration';
 import {
@@ -67,26 +69,7 @@ export function ImpactLedgerView({
     { id: 'week', label: isHi ? 'इस सप्ताह (7 दिन)' : '7-Day Estimate' },
   ];
 
-  const routineItems = [
-    {
-      id: 'hack-ventilation',
-      label: isHi
-        ? `केवल साफ समय (${assessment.bestWindow.startHourLabel}-${assessment.bestWindow.endHourLabel}) में खिड़कियां खोलीं`
-        : `Aired rooms during ${assessment.bestWindow.startHourLabel}-${assessment.bestWindow.endHourLabel} only`,
-    },
-    {
-      id: 'hack-damp-mop',
-      label: isHi ? 'गीले पोंछे से घर की सफाई की' : 'Damp mopped instead of dry sweeping',
-    },
-    {
-      id: 'hack-kitchen-exhaust',
-      label: isHi ? 'खाना बनाते समय एग्जॉस्ट चलाया' : 'Ran kitchen exhaust while cooking',
-    },
-    {
-      id: 'hack-outdoor-shift',
-      label: isHi ? 'कठिन व्यायाम घर के भीतर या दोपहर में किया' : 'Moved workouts indoors or to cleaner hours',
-    },
-  ];
+  const routineItems = getRoutineChecklistItems(assessment, language);
 
   return (
     <div className="space-y-6">
@@ -121,31 +104,13 @@ export function ImpactLedgerView({
               </a>
 
               {tts.supported ? (
-                <button
-                  type="button"
-                  onClick={() => tts.toggleSpeak('impact-summary', shareText, language)}
-                  aria-pressed={tts.activeId === 'impact-summary'}
-                  className={`m3e-pressable min-h-[46px] px-4 rounded-full inline-flex items-center gap-2 text-sm font-semibold cursor-pointer ${
-                    tts.activeId === 'impact-summary'
-                      ? 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)]'
-                      : 'bg-[var(--md-sys-color-surface-container-high)] text-[var(--md-sys-color-on-surface)]'
-                  }`}
-                >
-                  <M3Icon
-                    name={tts.activeId === 'impact-summary' ? 'volume_off' : 'volume_up'}
-                    filled
-                    size={18}
-                  />
-                  <span>
-                    {tts.activeId === 'impact-summary'
-                      ? isHi
-                        ? 'रोकें'
-                        : 'Stop'
-                      : isHi
-                      ? 'सुनें'
-                      : 'Listen'}
-                  </span>
-                </button>
+                <SpeechToggleButton
+                  active={tts.activeId === 'impact-summary'}
+                  onToggle={() => tts.toggleSpeak('impact-summary', shareText, language)}
+                  listenLabel={isHi ? 'सुनें' : 'Listen'}
+                  stopLabel={isHi ? 'रोकें' : 'Stop'}
+                  className="min-h-[46px] px-4 text-sm"
+                />
               ) : null}
             </div>
           </div>

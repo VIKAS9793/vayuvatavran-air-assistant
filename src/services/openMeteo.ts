@@ -7,18 +7,20 @@ import type {
   WeatherSnapshot,
 } from '@/types/airQuality';
 import { calculateCpcbAqi } from '@/utils/cpcbAqi';
+import { TtlBoundedCache } from '@/utils/boundedCache';
 import { inferLandmarkKey, isWithinIndiaBounds } from '@/data/indianCities';
 
 const CACHE_TTL_MS = 15 * 60 * 1000;
 const MAX_CACHE_ENTRIES = 100;
 
-interface CacheEntry<T> {
-  readonly data: T;
-  readonly expiresAt: number;
-}
-
-const telemetryCache = new Map<string, CacheEntry<AirQualityAssessment>>();
-const geocodeCache = new Map<string, CacheEntry<readonly CityLocation[]>>();
+const telemetryCache = new TtlBoundedCache<string, AirQualityAssessment>(
+  MAX_CACHE_ENTRIES,
+  CACHE_TTL_MS
+);
+const geocodeCache = new TtlBoundedCache<string, readonly CityLocation[]>(
+  MAX_CACHE_ENTRIES,
+  CACHE_TTL_MS
+);
 
 interface OpenMeteoAirResponse {
   readonly hourly?: {
@@ -168,14 +170,28 @@ export function computeBestCleanAirWindow(hourly: readonly HourlyAirSlot[]): Cle
   };
 }
 
-function setBoundedCache<K, V>(map: Map<K, CacheEntry<V>>, key: K, data: V): void {
-  if (map.size >= MAX_CACHE_ENTRIES) {
-    const oldestKey = map.keys().next().value;
-    if (oldestKey !== undefined) {
-      map.delete(oldestKey);
-    }
-  }
-  map.set(key, { data, expiresAt: Date.now() + CACHE_TTL_MS });
+function extractPollutantsAt(
+  hourly: OpenMeteoAirResponse['hourly'],
+  idx: number,
+  waqiOverride?: { readonly pm25?: number; readonly pm10?: number } | null
+): PollutantReadings {
+  const pm25 =
+    typeof waqiOverride?.pm25 === 'number' && Number.isFinite(waqiOverride.pm25)
+      ? waqiOverride.pm25
+      : readNearestValidVal(hourly?.pm2_5, idx);
+  const pm10 =
+    typeof waqiOverride?.pm10 === 'number' && Number.isFinite(waqiOverride.pm10)
+      ? waqiOverride.pm10
+      : readNearestValidVal(hourly?.pm10, idx);
+
+  return {
+    pm25,
+    pm10,
+    no2: readNearestValidVal(hourly?.nitrogen_dioxide, idx),
+    so2: readNearestValidVal(hourly?.sulphur_dioxide, idx),
+    coMgM3: readNearestValidVal(hourly?.carbon_monoxide, idx) / 1000,
+    o3: readNearestValidVal(hourly?.ozone, idx),
+  };
 }
 
 /**
@@ -251,9 +267,9 @@ export async function searchIndianCities(query: string): Promise<readonly CityLo
   const normalized = query.trim().toLowerCase();
   if (normalized.length < 2) return [];
 
-  const cached = geocodeCache.get(normalized);
-  if (cached && cached.expiresAt > Date.now()) {
-    return cached.data;
+  const cached = geocodeCache.getFresh(normalized);
+  if (cached) {
+    return cached;
   }
 
   const url = new URL('https://geocoding-api.open-meteo.com/v1/search');
@@ -292,17 +308,21 @@ export async function searchIndianCities(query: string): Promise<readonly CityLo
       landmarkKey: inferLandmarkKey(item.name, item.admin1 ?? ''),
     }));
 
-  setBoundedCache(geocodeCache, normalized, indianOnly);
+  geocodeCache.set(normalized, indianOnly);
   return indianOnly;
 }
 
+/**
+ * Fetches live regional pollutant readings, weather metrics, optional WAQI station
+ * observations, CPCB NAQI scores, and a deterministic 24-hour clean-air window.
+ */
 export async function fetchAirQualityAssessment(
   city: CityLocation
 ): Promise<AirQualityAssessment> {
   const cacheKey = `${city.id}:${city.latitude.toFixed(2)},${city.longitude.toFixed(2)}`;
-  const cached = telemetryCache.get(cacheKey);
-  if (cached && cached.expiresAt > Date.now()) {
-    return cached.data;
+  const cached = telemetryCache.getFresh(cacheKey);
+  if (cached) {
+    return cached;
   }
 
   const aqUrl = new URL('https://air-quality-api.open-meteo.com/v1/air-quality');
@@ -346,24 +366,7 @@ export async function fetchAirQualityAssessment(
     }
 
     const currentIdx = getCurrentIstIndex(times);
-
-    const pm25Live =
-      typeof waqiStation?.pm25 === 'number' && Number.isFinite(waqiStation.pm25)
-        ? waqiStation.pm25
-        : readNearestValidVal(aqJson.hourly?.pm2_5, currentIdx);
-    const pm10Live =
-      typeof waqiStation?.pm10 === 'number' && Number.isFinite(waqiStation.pm10)
-        ? waqiStation.pm10
-        : readNearestValidVal(aqJson.hourly?.pm10, currentIdx);
-
-    const currentPollutants: PollutantReadings = {
-      pm25: pm25Live,
-      pm10: pm10Live,
-      no2: readNearestValidVal(aqJson.hourly?.nitrogen_dioxide, currentIdx),
-      so2: readNearestValidVal(aqJson.hourly?.sulphur_dioxide, currentIdx),
-      coMgM3: readNearestValidVal(aqJson.hourly?.carbon_monoxide, currentIdx) / 1000,
-      o3: readNearestValidVal(aqJson.hourly?.ozone, currentIdx),
-    };
+    const currentPollutants = extractPollutantsAt(aqJson.hourly, currentIdx, waqiStation);
 
     const cpcb = calculateCpcbAqi(currentPollutants);
     const windSpeedKmh = Number(
@@ -387,14 +390,7 @@ export async function fetchAirQualityAssessment(
     const endIdx = Math.min(times.length, currentIdx + 24);
     for (let i = currentIdx; i < endIdx; i++) {
       const isoTime = times[i]!;
-      const slotPollutants: PollutantReadings = {
-        pm25: readNearestValidVal(aqJson.hourly?.pm2_5, i),
-        pm10: readNearestValidVal(aqJson.hourly?.pm10, i),
-        no2: readNearestValidVal(aqJson.hourly?.nitrogen_dioxide, i),
-        so2: readNearestValidVal(aqJson.hourly?.sulphur_dioxide, i),
-        coMgM3: readNearestValidVal(aqJson.hourly?.carbon_monoxide, i) / 1000,
-        o3: readNearestValidVal(aqJson.hourly?.ozone, i),
-      };
+      const slotPollutants = extractPollutantsAt(aqJson.hourly, i);
       const slotCpcb = calculateCpcbAqi(slotPollutants);
       hourly24h.push({
         isoTime,
@@ -449,12 +445,13 @@ export async function fetchAirQualityAssessment(
       bestWindow,
     };
 
-    setBoundedCache(telemetryCache, cacheKey, assessment);
+    telemetryCache.set(cacheKey, assessment);
     return assessment;
   } catch (err) {
-    if (cached) {
+    const staleFallback = telemetryCache.getStaleFallback(cacheKey);
+    if (staleFallback) {
       return {
-        ...cached.data,
+        ...staleFallback,
         isCachedFallback: true,
         dataSourceLabel: 'Recent local air check (saved briefly while reconnecting)',
       };

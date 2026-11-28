@@ -11,6 +11,7 @@ import {
   type VoiceAudioPayload,
 } from '@/types/airQuality';
 import { buildPersonalizedTriage } from '@/utils/impactMath';
+import { TtlBoundedCache } from '@/utils/boundedCache';
 
 export interface AssistantRequestContext {
   readonly question?: string;
@@ -26,12 +27,10 @@ const RPM_COOLDOWN_MS = 45 * 1000;
 const AUTH_OR_DAILY_COOLDOWN_MS = 10 * 60 * 1000;
 const MAX_DECODED_AUDIO_BYTES = 350 * 1024;
 
-interface CachedAdvice {
-  readonly payload: AssistantStructuredResponse;
-  readonly expiresAt: number;
-}
-
-const adviceCache = new Map<string, CachedAdvice>();
+const adviceCache = new TtlBoundedCache<string, AssistantStructuredResponse>(
+  MAX_RESPONSE_CACHE,
+  RESPONSE_CACHE_TTL_MS
+);
 const modelCooldownUntil = new Map<string, number>();
 
 let metrics = {
@@ -228,10 +227,10 @@ export async function generateAssistantAdvice(
   const cacheKey = hasAudio ? '' : buildCacheKey(ctx, safeQuestion);
 
   if (!hasAudio && cacheKey) {
-    const cached = adviceCache.get(cacheKey);
-    if (cached && cached.expiresAt > Date.now()) {
+    const cached = adviceCache.getFresh(cacheKey);
+    if (cached) {
       metrics.cacheHits += 1;
-      return cached.payload;
+      return cached;
     }
   }
 
@@ -371,14 +370,7 @@ ${
         };
 
         if (!hasAudio && cacheKey) {
-          if (adviceCache.size >= MAX_RESPONSE_CACHE) {
-            const oldest = adviceCache.keys().next().value;
-            if (oldest !== undefined) adviceCache.delete(oldest);
-          }
-          adviceCache.set(cacheKey, {
-            payload: result,
-            expiresAt: Date.now() + RESPONSE_CACHE_TTL_MS,
-          });
+          adviceCache.set(cacheKey, result);
         }
 
         return result;

@@ -5,6 +5,7 @@ import type { AirQualityAssessment, CpcbBand, LanguageCode } from '@/types/airQu
 import type { M3ShapeName } from '@/design/shapes';
 import { CPCB_BAND_META } from '@/utils/cpcbAqi';
 import { MorphingShape, LoadingIndicator } from '@/components/m3e/MorphingShape';
+import { SpeechToggleButton } from '@/components/m3e/SpeechToggleButton';
 import { AqiStatusChip } from '@/components/m3e/Chips';
 import { SplitButton } from '@/components/m3e/ExpressiveButton';
 import { M3Icon } from '@/components/m3e/M3Icon';
@@ -129,36 +130,19 @@ export function HeroAtmosphereCanvas({
             </a>
 
             {tts.supported ? (
-              <button
-                type="button"
-                onClick={() => {
+              <SpeechToggleButton
+                active={tts.activeId === 'hero-advisory'}
+                onToggle={() => {
                   const summary = isHi
                     ? `${city.hindiName} में आज हवा का स्तर ${cpcb.aqi}, यानी ${cpcb.hindiLabel} है। ${cpcb.hindiHeadline} साफ हवा का सबसे अच्छा समय ${bestWindow.startHourLabel} से ${bestWindow.endHourLabel} तक है।`
                     : `In ${city.name}, today's air quality score is ${cpcb.aqi}, which is ${cpcb.label}. ${cpcb.healthHeadline} Today's cleanest hours are ${bestWindow.startHourLabel} to ${bestWindow.endHourLabel}.`;
                   tts.toggleSpeak('hero-advisory', summary, language);
                 }}
-                aria-pressed={tts.activeId === 'hero-advisory'}
-                className={`m3e-pressable inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold cursor-pointer ${
-                  tts.activeId === 'hero-advisory'
-                    ? 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)]'
-                    : 'bg-[var(--md-sys-color-surface-container-lowest)]/90 text-[var(--md-sys-color-on-surface)] hover:bg-[var(--md-sys-color-surface-container-lowest)]'
-                }`}
-              >
-                <M3Icon
-                  name={tts.activeId === 'hero-advisory' ? 'volume_off' : 'volume_up'}
-                  filled
-                  size={15}
-                />
-                <span>
-                  {tts.activeId === 'hero-advisory'
-                    ? isHi
-                      ? 'रोकें'
-                      : 'Stop Audio'
-                    : isHi
-                    ? 'सुनें'
-                    : 'Listen'}
-                </span>
-              </button>
+                listenLabel={isHi ? 'सुनें' : 'Listen'}
+                stopLabel={isHi ? 'रोकें' : 'Stop Audio'}
+                inactiveToneClass="bg-[var(--md-sys-color-surface-container-lowest)]/90 text-[var(--md-sys-color-on-surface)] hover:bg-[var(--md-sys-color-surface-container-lowest)]"
+                className="px-3 py-1.5 text-xs"
+              />
             ) : null}
 
             {introVideoId && onOpenVideoGuide ? (

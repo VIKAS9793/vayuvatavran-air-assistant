@@ -1,20 +1,14 @@
 'use client';
 
-import React, { useEffect, useReducer, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import type { AssistantTurn } from '@/machines/appStateMachine';
-import {
-  INITIAL_VOICE_STATE,
-  voiceReducer,
-} from '@/machines/voiceStateMachine';
-import {
-  MAX_VOICE_RECORDING_MS,
-  isVoiceRecordingSupported,
-  startVoiceRecordingSession,
-  type ActiveVoiceSession,
-} from '@/utils/audioRecorder';
+import { MAX_VOICE_RECORDING_MS } from '@/utils/audioRecorder';
+import { getQuickFamilyPrompts } from '@/data/familyGuidanceContent';
+import { useVoiceCapture } from '@/hooks/useVoiceCapture';
 import type { AirQualityAssessment, LanguageCode, VoiceAudioPayload } from '@/types/airQuality';
 import { BottomSheet } from '@/components/m3e/Overlays';
 import { MorphingShape, LoadingIndicator } from '@/components/m3e/MorphingShape';
+import { SpeechToggleButton } from '@/components/m3e/SpeechToggleButton';
 import { PromptChip } from '@/components/m3e/Chips';
 import { M3Icon } from '@/components/m3e/M3Icon';
 import {
@@ -41,9 +35,8 @@ function formatTimer(ms: number): string {
 }
 
 /**
- * Designed for less tech-savvy Indian parents & elders:
- * 1-tap speaking in English, Hindi, Hinglish, Marathi, Tamil, Telugu, Bengali, Gujarati, Kannada, Punjabi
- * with automatic spoken audio readout and WhatsApp share card.
+ * Accessible 1-tap speaking drawer across Indian English, Hindi, Hinglish, and regional
+ * Indian languages with automatic spoken readout and WhatsApp advisory sharing.
  */
 export function VoiceQuerySheet({
   open,
@@ -56,129 +49,60 @@ export function VoiceQuerySheet({
   onSubmitSuggestedText,
 }: VoiceQuerySheetProps): React.ReactElement | null {
   const isHi = language === 'hi';
-  const [voiceState, dispatchVoice] = useReducer(voiceReducer, INITIAL_VOICE_STATE);
   const [latestTurn, setLatestTurn] = useState<AssistantTurn | null>(null);
-  const sessionRef = useRef<ActiveVoiceSession | null>(null);
   const tts = useSpeechReader();
+
+  const voice = useVoiceCapture({
+    language,
+    canRecord: Boolean(assessment),
+    onBeforeRecord: () => {
+      tts.stop();
+      setLatestTurn(null);
+    },
+    onAudioReady: async (audio) => {
+      const turn = await onSubmitAudio(audio);
+      if (turn) {
+        setLatestTurn(turn);
+        voice.markDone();
+      } else {
+        voice.setVoiceError(
+          isHi
+            ? 'सवाल का उत्तर अभी नहीं मिल सका। कृपया दोबारा बोलें।'
+            : 'Could not get an answer right now. Please try speaking again.'
+        );
+      }
+    },
+  });
+
+  const {
+    voiceState,
+    startRecording,
+    stopAndSend,
+    cancelRecording,
+    resetVoice,
+    markAnalyzing,
+    markDone,
+  } = voice;
 
   useEffect(() => {
     if (!open) {
-      sessionRef.current?.cancel();
-      sessionRef.current = null;
-      dispatchVoice({ type: 'RESET' });
+      cancelRecording();
       stopSpeaking();
     }
-  }, [open]);
-
-  useEffect(() => {
-    return () => {
-      sessionRef.current?.cancel();
-      sessionRef.current = null;
-    };
-  }, []);
-
-  async function handleStopAndSend() {
-    const activeSession = sessionRef.current;
-    if (!activeSession) return;
-    sessionRef.current = null;
-
-    const exported = await activeSession.stopAndExport();
-    if (!exported.ok) {
-      if (exported.reason === 'silence') {
-        dispatchVoice({ type: 'SILENCE_DETECTED' });
-      } else {
-        dispatchVoice({ type: 'VOICE_ERROR', message: exported.message });
-      }
-      return;
-    }
-
-    dispatchVoice({ type: 'START_ANALYZE' });
-    const turn = await onSubmitAudio(exported.audio);
-    if (turn) {
-      setLatestTurn(turn);
-      dispatchVoice({ type: 'ANALYZE_DONE' });
-    } else {
-      dispatchVoice({
-        type: 'VOICE_ERROR',
-        message: isHi
-          ? 'सवाल का उत्तर अभी नहीं मिल सका। कृपया दोबारा बोलें।'
-          : 'Could not get an answer right now. Please try speaking again.',
-      });
-    }
-  }
-
-  async function handleStartRecording() {
-    if (!assessment) return;
-    if (!isVoiceRecordingSupported()) {
-      dispatchVoice({
-        type: 'VOICE_ERROR',
-        message: isHi
-          ? 'इस ब्राउज़र में माइक रिकॉर्डिंग उपलब्ध नहीं है। नीचे दिए तैयार सवाल पर टैप करें।'
-          : 'Microphone recording is unavailable in this browser. Tap a starter question below.',
-      });
-      return;
-    }
-
-    tts.stop();
-    setLatestTurn(null);
-    dispatchVoice({ type: 'START_REQUEST' });
-
-    try {
-      const session = await startVoiceRecordingSession({
-        onTick: (elapsedMs, rms) => {
-          dispatchVoice({ type: 'LEVEL_TICK', elapsedMs, rms });
-        },
-        onAutoTimeout: () => {
-          void handleStopAndSend();
-        },
-      });
-      sessionRef.current = session;
-      dispatchVoice({ type: 'MIC_READY' });
-    } catch (err) {
-      const raw = err instanceof Error ? err.message : '';
-      const denied = raw.toLowerCase().includes('denied') || raw.toLowerCase().includes('permission');
-      dispatchVoice({
-        type: 'VOICE_ERROR',
-        message: denied
-          ? isHi
-            ? 'माइक की अनुमति बंद है। ब्राउज़र बार में माइक की अनुमति दें या नीचे सवाल चुनें।'
-            : 'Microphone permission was declined. Allow mic access in your browser or tap a quick question below.'
-          : isHi
-          ? 'माइक शुरू नहीं हो सका। कृपया माइक जांचें या नीचे सवाल चुनें।'
-          : 'Could not start microphone. Check your mic or tap a quick question below.',
-      });
-    }
-  }
-
-  function handleCancelRecording() {
-    sessionRef.current?.cancel();
-    sessionRef.current = null;
-    dispatchVoice({ type: 'RESET' });
-  }
+  }, [open, cancelRecording]);
 
   async function handleTapQuickQuestion(question: string) {
-    dispatchVoice({ type: 'START_ANALYZE' });
+    markAnalyzing();
     const turn = await onSubmitSuggestedText(question);
     if (turn) {
       setLatestTurn(turn);
-      dispatchVoice({ type: 'ANALYZE_DONE' });
+      markDone();
     } else {
-      dispatchVoice({ type: 'RESET' });
+      resetVoice();
     }
   }
 
-  const starterQuestions = isHi
-    ? [
-        'क्या आज मेरा बच्चा बाहर खेल सकता है?',
-        'बुजुर्गों के टहलने का सबसे अच्छा समय कब है?',
-        'आज घर के अंदर हवा कैसे साफ रखें?',
-      ]
-    : [
-        'Can kids play outside right now?',
-        'When should elders go for a walk today?',
-        'How can I keep home air clean today?',
-      ];
-
+  const starterQuestions = getQuickFamilyPrompts(language, 'voice');
   const isRecording = voiceState.status === 'recording';
   const isAnalyzing = voiceState.status === 'analyzing';
 
@@ -202,7 +126,6 @@ export function VoiceQuerySheet({
       }
     >
       <div className="space-y-5">
-        {/* Main Large Accessible Mic Stage */}
         <div className="rounded-[26px] bg-[var(--md-sys-color-surface-container)] p-5 sm:p-6 flex flex-col items-center text-center gap-4">
           {!isAnalyzing ? (
             <button
@@ -210,9 +133,9 @@ export function VoiceQuerySheet({
               disabled={!assessment || voiceState.status === 'requesting_mic'}
               onClick={() => {
                 if (isRecording) {
-                  void handleStopAndSend();
+                  void stopAndSend();
                 } else {
-                  void handleStartRecording();
+                  void startRecording();
                 }
               }}
               aria-label={
@@ -253,7 +176,6 @@ export function VoiceQuerySheet({
             </div>
           )}
 
-          {/* Clear Step Prompt */}
           {voiceState.status === 'idle' || voiceState.status === 'requesting_mic' ? (
             <div className="space-y-1">
               <div className="m3e-card-heading">
@@ -285,7 +207,6 @@ export function VoiceQuerySheet({
                 </span>
               </div>
 
-              {/* Audio Energy Level Indicator */}
               <div className="w-full h-2.5 rounded-full bg-[var(--md-sys-color-surface-container-highest)] overflow-hidden">
                 <div
                   className="h-full rounded-full bg-[var(--md-sys-color-primary)] transition-[width] duration-100"
@@ -296,7 +217,7 @@ export function VoiceQuerySheet({
               <div className="flex items-center justify-center gap-2.5 pt-1">
                 <button
                   type="button"
-                  onClick={() => void handleStopAndSend()}
+                  onClick={() => void stopAndSend()}
                   className="m3e-pressable min-h-[48px] px-6 rounded-full bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] inline-flex items-center gap-2 text-sm font-bold cursor-pointer shadow-sm"
                 >
                   <M3Icon name="check_circle" filled size={18} />
@@ -304,7 +225,7 @@ export function VoiceQuerySheet({
                 </button>
                 <button
                   type="button"
-                  onClick={handleCancelRecording}
+                  onClick={cancelRecording}
                   className="m3e-pressable min-h-[48px] px-4 rounded-full bg-[var(--md-sys-color-surface-container-high)] text-[var(--md-sys-color-on-surface)] text-sm font-semibold cursor-pointer"
                 >
                   {isHi ? 'रद्द करें' : 'Cancel'}
@@ -342,7 +263,6 @@ export function VoiceQuerySheet({
             </div>
           ) : null}
 
-          {/* Auto-Speak Preference Toggle */}
           <button
             type="button"
             role="switch"
@@ -364,7 +284,6 @@ export function VoiceQuerySheet({
           </button>
         </div>
 
-        {/* Instant Spoken Answer Card */}
         {latestTurn ? (
           <div className="rounded-[24px] bg-[var(--md-sys-color-surface-container-lowest)] p-5 space-y-3 border border-[var(--md-sys-color-outline-variant)]/40 shadow-xs">
             <div className="flex items-start justify-between gap-2">
@@ -392,36 +311,19 @@ export function VoiceQuerySheet({
                   <M3Icon name="share" filled size={15} />
                 </a>
                 {tts.supported ? (
-                  <button
-                    type="button"
-                    onClick={() =>
+                  <SpeechToggleButton
+                    active={tts.activeId === latestTurn.id}
+                    onToggle={() =>
                       tts.toggleSpeak(
                         latestTurn.id,
                         `${latestTurn.response.answer}. ${latestTurn.response.quickActions.join('. ')}`,
                         latestTurn.response.detectedLanguageCode ?? language
                       )
                     }
-                    className={`min-h-[32px] px-3 rounded-full inline-flex items-center gap-1 text-xs font-semibold cursor-pointer ${
-                      tts.activeId === latestTurn.id
-                        ? 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)]'
-                        : 'bg-[var(--md-sys-color-surface-container-high)] text-[var(--md-sys-color-on-surface)]'
-                    }`}
-                  >
-                    <M3Icon
-                      name={tts.activeId === latestTurn.id ? 'volume_off' : 'volume_up'}
-                      filled
-                      size={15}
-                    />
-                    <span>
-                      {tts.activeId === latestTurn.id
-                        ? isHi
-                          ? 'रोकें'
-                          : 'Stop'
-                        : isHi
-                        ? 'फिर सुनें'
-                        : 'Listen'}
-                    </span>
-                  </button>
+                    listenLabel={isHi ? 'फिर सुनें' : 'Listen'}
+                    stopLabel={isHi ? 'रोकें' : 'Stop'}
+                    className="min-h-[32px] px-3 text-xs"
+                  />
                 ) : null}
               </div>
             </div>
@@ -448,7 +350,6 @@ export function VoiceQuerySheet({
           </div>
         ) : null}
 
-        {/* Backup 1-Tap Starters (No Typing Needed Even Without Mic) */}
         <div className="space-y-2">
           <div className="m3e-meta font-semibold uppercase tracking-wider text-[var(--md-sys-color-on-surface-variant)]">
             {isHi ? 'या सीधे एक सवाल चुनें' : 'Or tap a common question (zero typing)'}

@@ -2,7 +2,9 @@
 
 import React from 'react';
 import type { AirQualityAssessment, LanguageCode } from '@/types/airQuality';
+import { getIndoorDefenseTips } from '@/data/familyGuidanceContent';
 import { TonalCard, ExpandableCard } from '@/components/m3e/TonalCard';
+import { SpeechToggleButton } from '@/components/m3e/SpeechToggleButton';
 import { M3Icon } from '@/components/m3e/M3Icon';
 import { M3ExpressiveIllustration } from '@/components/m3e/M3ExpressiveIllustration';
 import { useSpeechReader } from '@/utils/shareAndTts';
@@ -24,77 +26,7 @@ export function IndoorDefenseView({
   const { cpcb, bestWindow } = assessment;
   const shouldSealNow = cpcb.aqi >= 150;
   const tts = useSpeechReader();
-
-  const hacks = [
-    {
-      id: 'hack-ventilation',
-      title: isHi
-        ? `केवल ${bestWindow.startHourLabel}-${bestWindow.endHourLabel} के बीच खिड़कियां खोलें`
-        : `Air out rooms strictly during ${bestWindow.startHourLabel}-${bestWindow.endHourLabel}`,
-      subtitle: isHi
-        ? 'सुबह और देर शाम के स्मॉग के दौरान बाहरी खिड़कियां बंद रखें।'
-        : 'Keep outer doors and windows shut during chilly morning and night haze.',
-      badge: `${bestWindow.exposureReductionPct}% fresher air`,
-      iconName: 'air',
-      details: isHi
-        ? 'सर्दियों की ठंड में सुबह और शाम धुंध जमीन के करीब फंसी रहती है। दोपहर में धूप व हवा चलने पर 25 मिनट आमने-सामने की खिड़कियां खोलकर घर की हवा ताजा करें।'
-        : 'Winter chill traps haze low to the ground at dawn and night. Opening opposite windows for 25 minutes during the warmer afternoon clears stuffy air without letting peak outside smoke inside.',
-    },
-    {
-      id: 'hack-damp-mop',
-      title: isHi ? 'सूखे झाड़ू की जगह गीला पोंछा लगाएं' : 'Damp mop floors instead of dry sweeping',
-      subtitle: isHi
-        ? 'सूखा झाड़ू फर्श की बारीक धूल को फिर से हवा में उड़ाता है।'
-        : 'Dry brooms lift settled floor dust back into the air children breathe.',
-      badge: '38% less indoor dust',
-      iconName: 'cleaning_services',
-      details: isHi
-        ? 'खासकर छोटे बच्चों वाले घरों में नम कपड़े या गीले मॉप से सफाई करने से फर्श की धूल दोबारा सांस की ऊंचाई तक नहीं उड़ती।'
-        : 'Wiping with a damp cloth or wet mop traps fine floor dust so it never floats back up to sitting and playing height.',
-    },
-    {
-      id: 'hack-kitchen-exhaust',
-      title: isHi
-        ? 'तड़का व खाना बनाते समय एग्जॉस्ट फैन चलाएं'
-        : 'Run kitchen exhaust and cover pans while cooking',
-      subtitle: isHi
-        ? 'तेज तड़के व तलने से रसोई में धुआं और तेल के कण तेजी से बढ़ते हैं।'
-        : 'Sizzling tadka and frying quickly fill closed rooms with cooking smoke.',
-      badge: 'Cuts kitchen smoke',
-      iconName: 'kitchen',
-      details: isHi
-        ? 'गैस जलाने से 2 मिनट पहले चिमनी या एग्जॉस्ट चालू करें, कड़ाही पर ढक्कन रखें और खाना बनने के 10 मिनट बाद तक फैन चलने दें।'
-        : 'Switch on your chimney or exhaust fan 2 minutes before lighting the stove, keep lids on pans, and leave the fan running for 10 minutes after cooking.',
-    },
-    {
-      id: 'hack-no-indoor-smoke',
-      title: isHi
-        ? 'खराब हवा वाले दिनों में अगरबत्ती, धूप व कॉइल से बचें'
-        : 'Skip incense sticks and smoke coils on hazy days',
-      subtitle: isHi
-        ? 'बंद कमरे में धूप या कॉइल का धुआं अंदर ही अटक जाता है।'
-        : 'Smoke from burning sticks gets trapped inside when outer windows are shut.',
-      badge: 'Smoke-free home',
-      iconName: 'smoke_free',
-      details: isHi
-        ? 'जब बाहर की हवा खराब हो तो कमरे बंद रहते हैं। ऐसे में अगरबत्ती या मच्छर कॉइल की जगह बिना धुएं वाले जाली या लिक्विड विकल्प चुनें।'
-        : 'When winter windows stay closed, burning smoke lingers for hours. Use window mesh screens or smoke-free mosquito options until outside air clears.',
-    },
-    {
-      id: 'hack-diy-filter',
-      title: isHi
-        ? 'कम खर्च में कमरे के पंखे से साफ हवा का जुगाड़'
-        : 'Budget room-fan air filter trick (under Rs 2,000)',
-      subtitle: isHi
-        ? 'महंगे प्यूरीफायर के बिना रात में बेडरूम की हवा साफ रखने का आसान तरीका।'
-        : 'Simple bedroom dust catcher without buying an expensive air purifier.',
-      badge: 'Low-cost home tip',
-      iconName: 'mode_fan',
-      details: isHi
-        ? 'एक सामान्य चौकोर पंखे के पीछे की तरफ रिप्लेसमेंट एयर फिल्टर पैड टेप से लगाकर रात में बंद कमरे में चलाने से सोते समय धुंध से काफी राहत मिलती है।'
-        : 'Tape a replacement room filter pad cleanly onto the back intake of a regular square table fan. Running it gently in a closed bedroom overnight catches heavy floating dust.',
-    },
-  ];
+  const hacks = getIndoorDefenseTips(assessment, language);
 
   return (
     <div className="space-y-6">
@@ -125,9 +57,9 @@ export function IndoorDefenseView({
 
             {tts.supported ? (
               <div className="pt-1">
-                <button
-                  type="button"
-                  onClick={() => {
+                <SpeechToggleButton
+                  active={tts.activeId === 'indoor-checklist'}
+                  onToggle={() => {
                     const text = hacks
                       .map((h, i) =>
                         isHi ? `उपाय ${i + 1}: ${h.title}। ${h.subtitle}` : `Tip ${i + 1}: ${h.title}. ${h.subtitle}`
@@ -135,28 +67,11 @@ export function IndoorDefenseView({
                       .join(' ');
                     tts.toggleSpeak('indoor-checklist', text, language);
                   }}
-                  aria-pressed={tts.activeId === 'indoor-checklist'}
-                  className={`m3e-pressable inline-flex items-center gap-2 min-h-[42px] px-4 rounded-full text-sm font-semibold cursor-pointer ${
-                    tts.activeId === 'indoor-checklist'
-                      ? 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)]'
-                      : 'bg-[var(--md-sys-color-surface-container-lowest)]/90 text-[var(--md-sys-color-on-surface)]'
-                  }`}
-                >
-                  <M3Icon
-                    name={tts.activeId === 'indoor-checklist' ? 'volume_off' : 'volume_up'}
-                    filled
-                    size={18}
-                  />
-                  <span>
-                    {tts.activeId === 'indoor-checklist'
-                      ? isHi
-                        ? 'आवाज़ रोकें'
-                        : 'Stop audio'
-                      : isHi
-                      ? 'सभी घरेलू उपाय सुनें'
-                      : 'Listen to all home tips'}
-                  </span>
-                </button>
+                  listenLabel={isHi ? 'सभी घरेलू उपाय सुनें' : 'Listen to all home tips'}
+                  stopLabel={isHi ? 'आवाज़ रोकें' : 'Stop audio'}
+                  inactiveToneClass="bg-[var(--md-sys-color-surface-container-lowest)]/90 text-[var(--md-sys-color-on-surface)]"
+                  className="min-h-[42px] px-4 text-sm"
+                />
               </div>
             ) : null}
           </div>
@@ -223,31 +138,13 @@ export function IndoorDefenseView({
                   </button>
 
                   {tts.supported ? (
-                    <button
-                      type="button"
-                      onClick={() => tts.toggleSpeak(hack.id, `${hack.title}. ${hack.details}`, language)}
-                      aria-pressed={tts.activeId === hack.id}
-                      className={`m3e-pressable min-h-[44px] px-4 rounded-full inline-flex items-center gap-1.5 text-sm font-semibold cursor-pointer ${
-                        tts.activeId === hack.id
-                          ? 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)]'
-                          : 'bg-[var(--md-sys-color-surface-container-high)] text-[var(--md-sys-color-on-surface)]'
-                      }`}
-                    >
-                      <M3Icon
-                        name={tts.activeId === hack.id ? 'volume_off' : 'volume_up'}
-                        filled
-                        size={17}
-                      />
-                      <span>
-                        {tts.activeId === hack.id
-                          ? isHi
-                            ? 'रोकें'
-                            : 'Stop'
-                          : isHi
-                          ? 'सुनें'
-                          : 'Listen'}
-                      </span>
-                    </button>
+                    <SpeechToggleButton
+                      active={tts.activeId === hack.id}
+                      onToggle={() => tts.toggleSpeak(hack.id, `${hack.title}. ${hack.details}`, language)}
+                      listenLabel={isHi ? 'सुनें' : 'Listen'}
+                      stopLabel={isHi ? 'रोकें' : 'Stop'}
+                      className="min-h-[44px] px-4 text-sm"
+                    />
                   ) : null}
                 </div>
               </div>

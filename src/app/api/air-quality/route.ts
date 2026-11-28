@@ -20,6 +20,12 @@ const searchSchema = z.object({
   q: z.string().trim().min(2).max(60),
 });
 
+/**
+ * Server-side India air-quality & search handler:
+ * - `?q=` performs India-confined city autocomplete search.
+ * - `?lat=&lon=` enforces India bounds, reverse-geocodes GPS localities, and returns CPCB telemetry.
+ * - No params returns live Mumbai default telemetry.
+ */
 export async function GET(request: Request): Promise<NextResponse> {
   const { searchParams } = new URL(request.url);
   const q = searchParams.get('q');

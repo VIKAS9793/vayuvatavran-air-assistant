@@ -132,6 +132,10 @@ function isRateLimited(clientKey: string): boolean {
   return false;
 }
 
+/**
+ * Protected server-side Gemini assistant endpoint handling both typed family questions
+ * and base64 multimodal Indian voice recordings with CSRF origin, rate-limit, and Zod checks.
+ */
 export async function POST(request: Request): Promise<NextResponse> {
   if (!isTrustedOrigin(request)) {
     return NextResponse.json(

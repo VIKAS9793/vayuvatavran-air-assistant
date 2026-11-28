@@ -1,27 +1,20 @@
 'use client';
 
-import React, { useEffect, useReducer, useRef, useState } from 'react';
+import React, { useState } from 'react';
 import type { AssistantMachineState } from '@/machines/appStateMachine';
 import type {
   AirQualityAssessment,
   LanguageCode,
-  SupportedSpeechLocale,
   VoiceAudioPayload,
 } from '@/types/airQuality';
+import { getQuickFamilyPrompts } from '@/data/familyGuidanceContent';
+import { useVoiceCapture } from '@/hooks/useVoiceCapture';
 import { LoadingIndicator, MorphingShape } from '@/components/m3e/MorphingShape';
 import { TonalCard, ExpandableCard } from '@/components/m3e/TonalCard';
+import { SpeechToggleButton } from '@/components/m3e/SpeechToggleButton';
 import { PromptChip } from '@/components/m3e/Chips';
 import { M3Icon } from '@/components/m3e/M3Icon';
-import {
-  INITIAL_VOICE_STATE,
-  voiceReducer,
-} from '@/machines/voiceStateMachine';
-import {
-  MAX_VOICE_RECORDING_MS,
-  isVoiceRecordingSupported,
-  startVoiceRecordingSession,
-  type ActiveVoiceSession,
-} from '@/utils/audioRecorder';
+import { MAX_VOICE_RECORDING_MS } from '@/utils/audioRecorder';
 import {
   buildAiReplyShareText,
   buildWhatsAppShareUrl,
@@ -39,6 +32,10 @@ interface CompanionViewProps {
   readonly compact?: boolean;
 }
 
+/**
+ * Grounded Google Gemini conversational panel (right-rail on desktop, dedicated tab on mobile)
+ * supporting typed questions, inline Indian voice capture, speech readout, and WhatsApp share.
+ */
 export function CompanionView({
   state,
   assessment,
@@ -51,80 +48,22 @@ export function CompanionView({
 }: CompanionViewProps): React.ReactElement {
   const isHi = language === 'hi';
   const [input, setInput] = useState('');
-  const [voiceState, dispatchVoice] = useReducer(voiceReducer, INITIAL_VOICE_STATE);
-  const sessionRef = useRef<ActiveVoiceSession | null>(null);
   const tts = useSpeechReader();
 
-  useEffect(() => {
-    return () => {
-      sessionRef.current?.cancel();
-      sessionRef.current = null;
-    };
-  }, []);
-
-  async function stopInlineVoice() {
-    const sess = sessionRef.current;
-    if (!sess) return;
-    sessionRef.current = null;
-
-    const exported = await sess.stopAndExport();
-    if (!exported.ok) {
-      if (exported.reason === 'silence') {
-        dispatchVoice({ type: 'SILENCE_DETECTED' });
-      } else {
-        dispatchVoice({ type: 'VOICE_ERROR', message: exported.message });
+  const voice = useVoiceCapture({
+    language,
+    canRecord: Boolean(assessment && onSubmitVoice),
+    onBeforeRecord: () => tts.stop(),
+    onAudioReady: async (audio) => {
+      voice.resetVoice();
+      if (onSubmitVoice) {
+        await onSubmitVoice(audio);
       }
-      return;
-    }
+    },
+  });
 
-    dispatchVoice({ type: 'RESET' });
-    if (onSubmitVoice) {
-      await onSubmitVoice(exported.audio);
-    }
-  }
-
-  async function startInlineVoice() {
-    if (!assessment || !onSubmitVoice) return;
-    if (!isVoiceRecordingSupported()) {
-      dispatchVoice({
-        type: 'VOICE_ERROR',
-        message: isHi
-          ? 'इस ब्राउज़र में माइक रिकॉर्डिंग उपलब्ध नहीं है।'
-          : 'Microphone recording is unavailable in this browser.',
-      });
-      return;
-    }
-
-    tts.stop();
-    dispatchVoice({ type: 'START_REQUEST' });
-    try {
-      const sess = await startVoiceRecordingSession({
-        onTick: (elapsedMs, rms) => dispatchVoice({ type: 'LEVEL_TICK', elapsedMs, rms }),
-        onAutoTimeout: () => void stopInlineVoice(),
-      });
-      sessionRef.current = sess;
-      dispatchVoice({ type: 'MIC_READY' });
-    } catch {
-      dispatchVoice({
-        type: 'VOICE_ERROR',
-        message: isHi
-          ? 'माइक अनुमति नहीं मिली। कृपया ब्राउज़र में माइक चालू करें।'
-          : 'Microphone permission blocked. Allow mic access or type below.',
-      });
-    }
-  }
-
-  const suggestions = isHi
-    ? [
-        'क्या आज मेरा बच्चा बाहर खेल सकता है?',
-        'आज ऑफिस और स्कूल यात्रा की योजना कैसे बनाऊं?',
-        'बिना एयर प्यूरीफायर के कमरे की हवा कैसे सुधारें?',
-      ]
-    : [
-        'Can my child play outside today?',
-        'How should I plan my commute?',
-        'How do I keep indoor air clean cheaply?',
-      ];
+  const { voiceState, startRecording, stopAndSend, cancelRecording } = voice;
+  const suggestions = getQuickFamilyPrompts(language, 'chat');
 
   const handleSend = (e: React.FormEvent) => {
     e.preventDefault();
@@ -132,14 +71,6 @@ export function CompanionView({
     if (!trimmed || state.status === 'synthesizing') return;
     setInput('');
     onSubmitQuestion(trimmed);
-  };
-
-  const handleSpeak = (
-    id: string,
-    text: string,
-    locale?: SupportedSpeechLocale
-  ) => {
-    tts.toggleSpeak(id, text, locale ?? language);
   };
 
   return (
@@ -215,14 +146,12 @@ export function CompanionView({
 
         {state.turns.map((turn) => (
           <div key={turn.id} className="space-y-2.5">
-            {/* User Prompt Bubble */}
             <div className="flex justify-end">
               <div className="max-w-[85%] rounded-3xl rounded-br-md px-4 py-2.5 bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] text-sm font-medium">
                 {turn.question}
               </div>
             </div>
 
-            {/* AI Response Card */}
             <div className="rounded-[24px] bg-[var(--md-sys-color-surface-container-lowest)] p-4 sm:p-5 space-y-3 shadow-xs">
               <div className="flex items-start justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)]">
@@ -266,29 +195,20 @@ export function CompanionView({
                     <M3Icon name="share" filled size={15} />
                   </a>
                   {tts.supported ? (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleSpeak(
+                    <SpeechToggleButton
+                      compactIconOnly
+                      active={tts.activeId === turn.id}
+                      onToggle={() =>
+                        tts.toggleSpeak(
                           turn.id,
                           `${turn.response.answer}. ${turn.response.quickActions.join('. ')}`,
-                          turn.response.detectedLanguageCode
+                          turn.response.detectedLanguageCode ?? language
                         )
                       }
-                      aria-label={tts.activeId === turn.id ? 'Stop reading answer' : 'Read answer aloud'}
-                      aria-pressed={tts.activeId === turn.id}
-                      className={`w-8 h-8 rounded-full flex items-center justify-center cursor-pointer ${
-                        tts.activeId === turn.id
-                          ? 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)]'
-                          : 'bg-[var(--md-sys-color-surface-container)]'
-                      }`}
-                    >
-                      <M3Icon
-                        name={tts.activeId === turn.id ? 'volume_off' : 'volume_up'}
-                        filled={tts.activeId === turn.id}
-                        size={17}
-                      />
-                    </button>
+                      listenLabel="Read answer aloud"
+                      stopLabel="Stop reading answer"
+                      inactiveToneClass="bg-[var(--md-sys-color-surface-container)]"
+                    />
                   ) : null}
                 </div>
               </div>
@@ -362,18 +282,14 @@ export function CompanionView({
           <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={() => void stopInlineVoice()}
+              onClick={() => void stopAndSend()}
               className="px-3 py-1 rounded-full bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] cursor-pointer"
             >
               {isHi ? 'भेजें' : 'Send Voice'}
             </button>
             <button
               type="button"
-              onClick={() => {
-                sessionRef.current?.cancel();
-                sessionRef.current = null;
-                dispatchVoice({ type: 'RESET' });
-              }}
+              onClick={cancelRecording}
               className="px-2.5 py-1 rounded-full bg-[var(--md-sys-color-surface-container-lowest)] text-[var(--md-sys-color-on-surface)] cursor-pointer"
             >
               {isHi ? 'रद्द' : 'Cancel'}
@@ -402,9 +318,9 @@ export function CompanionView({
           type="button"
           onClick={() => {
             if (voiceState.status === 'recording') {
-              void stopInlineVoice();
+              void stopAndSend();
             } else {
-              void startInlineVoice();
+              void startRecording();
             }
           }}
           disabled={!assessment || state.status === 'synthesizing' || voiceState.status === 'requesting_mic'}

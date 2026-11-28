@@ -73,10 +73,10 @@ Severe winter smog and chilly morning/evening trapped haze across Indian cities 
 
 | Dimension | Engineering Implementation |
 | :--- | :--- |
-| **Code Quality** | Next.js 16.4.6 App Router, React 19, strict TypeScript (`"strict": true`, `noUncheckedIndexedAccess`, zero `any`), modular separation across `design/`, `machines/`, `services/`, `utils/`, and `components/m3e/`. |
+| **Code Quality** | Next.js 16.4.6 App Router, React 19, strict TypeScript (`"strict": true`, `noUncheckedIndexedAccess`, zero `any`), modular separation across `design/`, `machines/`, `hooks/`, `services/`, `utils/`, `data/`, `skylines/`, and `components/m3e/`, plus App Router `error.tsx`/`loading.tsx` boundaries and zero-warning ESLint enforcement. |
 | **Security** | `GEMINI_API_KEY` and `WAQI_TOKEN` isolated server-side; zero `NEXT_PUBLIC_` secret exposure; **Zod** payload validation; same-origin `POST /api/assistant` CSRF checks; `<<<USER_INPUT>>>` prompt-injection fencing; production CSP blocking `unsafe-eval` and `object-src 'none'`; `dangerouslyAllowSVG: false`. |
-| **Efficiency** | 15-minute bounded Open-Meteo cache; 30-minute semantic AI cache; self-hosted `@fontsource-variable` fonts & `material-symbols` with zero build-time external font fetches; lightweight pure SVG visuals. |
-| **Testing** | Automated **Vitest** suite (`src/__tests__/`) verifying CPCB breakpoints across all 6 bands, impact formulas, 48-point SVG shape interpolation, spring solver convergence, FSM transitions, India-only coordinate guards, secret redaction, and CSRF checks. |
+| **Efficiency** | Shared `TtlBoundedCache` (15-minute Open-Meteo cache, 30-minute semantic AI cache); self-hosted `@fontsource-variable` fonts & `material-symbols` with zero build-time external font fetches; lightweight typed SVG visuals. |
+| **Testing** | Automated **Vitest** suite (`src/__tests__/`, 7 suites / 31 tests) verifying CPCB breakpoints, impact formulas, `TtlBoundedCache` eviction, `computeBestCleanAirWindow`, `inferLandmarkKey` rule precedence, 48-point SVG shape interpolation, spring convergence, FSM transitions, voice guardrails, secret redaction, and CSRF checks. |
 | **Accessibility** | Light & Dark semantic M3E tokens (`>= 4.5:1` contrast); color-independent CPCB status chips (icon + label + numeric range); `aria-live="polite"` announcements; keyboard-scrubbable forecast slider; Web Speech voice & read-aloud support; `@media (prefers-reduced-motion: reduce)` spring collapse. |
 
 ---

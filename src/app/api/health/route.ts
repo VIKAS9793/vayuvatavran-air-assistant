@@ -1,6 +1,10 @@
 import { NextResponse } from 'next/server';
 import { getAssistantQuotaHealth } from '@/services/geminiAssistant';
 
+/**
+ * Operational readiness probe reporting server AI credential configuration and quota cache metrics
+ * without leaking secret values or environment credentials.
+ */
 export async function GET(): Promise<NextResponse> {
   const health = getAssistantQuotaHealth();
 
