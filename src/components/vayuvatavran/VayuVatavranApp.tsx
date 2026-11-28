@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useReducer, useState } from 'react';
 import type { AirQualityAssessment } from '@/types/airQuality';
 import { DEFAULT_CITY } from '@/data/indianCities';
 import { getMessages } from '@/i18n/messages';
+import { resolveFallbackCity } from '@/utils/cityPersistence';
 import { buildFamilyAdvisoryText, buildWhatsAppShareUrl, stopSpeaking } from '@/utils/shareAndTts';
 import { INITIAL_UI_STATE, uiNavigationReducer, type NavTab } from '@/machines/appStateMachine';
 import { useStoredPreferences } from '@/hooks/useStoredPreferences';
@@ -107,7 +108,7 @@ function AppViewport({
           <WorkspaceErrorCard
             language={prefs.language}
             errorMessage={ws.workspace.errorMessage}
-            onRetry={() => void ws.loadCityTelemetry(DEFAULT_CITY, true)}
+            onRetry={() => void ws.loadCityTelemetry(resolveFallbackCity(), true, 'restore')}
           />
         ) : null}
 

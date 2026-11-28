@@ -78,6 +78,7 @@ export function TopContextHeader({
             type="button"
             onClick={onLocateMe}
             disabled={isLocating}
+            aria-busy={isLocating}
             aria-label={msgs.nav.useGpsAria}
             className="m3e-pressable min-h-[38px] px-3 rounded-full bg-[var(--md-sys-color-secondary-container)] text-[var(--md-sys-color-on-secondary-container)] inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer disabled:opacity-60 shrink-0"
           >

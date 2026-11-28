@@ -14,6 +14,18 @@ import { getMessages } from '@/i18n/messages';
 import { useCitySearch } from '@/hooks/useCitySearch';
 import { speakNowText } from '@/utils/shareAndTts';
 import {
+  classifyGeolocationFailure,
+  queryGeolocationPermissionStatus,
+  requestPositionWithFallback,
+} from '@/utils/geolocation';
+import {
+  areSameApproxLocation,
+  loadPersistedCityRecord,
+  resolveFallbackCity,
+  savePersistedCityRecord,
+  type CitySelectionSource,
+} from '@/utils/cityPersistence';
+import {
   INITIAL_ASSISTANT_STATE,
   INITIAL_WORKSPACE_STATE,
   assistantReducer,
@@ -23,6 +35,8 @@ import {
   type WorkspaceEvent,
   type WorkspaceMachineState,
 } from '@/machines/appStateMachine';
+
+export type TelemetryOrigin = CitySelectionSource | 'restore' | 'boot';
 
 interface UseAirQualityWorkspaceOptions {
   readonly initialAssessment: AirQualityAssessment | null;
@@ -122,43 +136,338 @@ async function postAssistantQuery(params: {
   };
 }
 
-function requestIndiaGeolocation(params: {
-  readonly language: LanguageCode;
-  readonly assessmentRef: React.RefObject<AirQualityAssessment | null>;
-  readonly dispatchWorkspace: React.Dispatch<WorkspaceEvent>;
-  readonly loadCityTelemetry: (city: CityLocation, announce?: boolean) => Promise<void>;
-  readonly onShowToast: (msg: string) => void;
-}): void {
-  const { language, assessmentRef, dispatchWorkspace, loadCityTelemetry, onShowToast } = params;
-  const msgs = getMessages(language);
+type LoadCityTelemetryFn = (
+  city: CityLocation,
+  announceToast?: boolean,
+  origin?: TelemetryOrigin
+) => Promise<void>;
 
-  if (typeof navigator === 'undefined' || !navigator.geolocation) {
-    onShowToast(msgs.workspace.gpsUnsupportedToast);
+function isRequestSuperseded(
+  requestSeq: number,
+  cityRequestSeqRef: React.RefObject<number>,
+  isMountedRef: React.RefObject<boolean>
+): boolean {
+  return !isMountedRef.current || requestSeq !== cityRequestSeqRef.current;
+}
+
+function restoreActiveOrFallback(
+  assessmentRef: React.RefObject<AirQualityAssessment | null>,
+  dispatchWorkspace: React.Dispatch<WorkspaceEvent>,
+  loadCityTelemetry: LoadCityTelemetryFn
+): void {
+  if (assessmentRef.current) {
+    dispatchWorkspace({ type: 'TELEMETRY_SUCCESS', assessment: assessmentRef.current });
     return;
   }
+  void loadCityTelemetry(resolveFallbackCity(), false, 'boot');
+}
 
-  dispatchWorkspace({ type: 'START_GEOLOCATION' });
-  navigator.geolocation.getCurrentPosition(
-    (pos) => {
-      if (!isWithinIndiaBounds(pos.coords.latitude, pos.coords.longitude)) {
-        onShowToast(msgs.workspace.gpsOutsideIndiaToast);
-        if (assessmentRef.current) {
-          dispatchWorkspace({ type: 'TELEMETRY_SUCCESS', assessment: assessmentRef.current });
-        } else {
-          void loadCityTelemetry(DEFAULT_CITY);
-        }
-        return;
-      }
-      void loadCityTelemetry(buildGeolocatedCity(pos.coords.latitude, pos.coords.longitude), true);
-    },
-    (geoErr) => {
-      onShowToast(
-        geoErr.code === 1 ? msgs.workspace.gpsDeniedToast : msgs.workspace.gpsUnavailableToast
-      );
-      void loadCityTelemetry(DEFAULT_CITY);
-    },
-    { enableHighAccuracy: true, timeout: 8000, maximumAge: 300000 }
+function mapGeoFailureToToast(err: unknown, language: LanguageCode): string {
+  const msgs = getMessages(language);
+  const kind = classifyGeolocationFailure(err);
+  if (kind === 'unsupported') return msgs.workspace.gpsUnsupportedToast;
+  if (kind === 'denied') return msgs.workspace.gpsDeniedToast;
+  return msgs.workspace.gpsUnavailableToast;
+}
+
+function shouldSkipSilentRedundantGeo(
+  mode: 'manual' | 'silent',
+  currentCity: CityLocation | undefined,
+  detectedCity: CityLocation
+): boolean {
+  return Boolean(
+    mode === 'silent' && currentCity?.isGeolocated && areSameApproxLocation(currentCity, detectedCity)
   );
+}
+
+interface IndiaGeolocationFlowParams {
+  readonly mode: 'manual' | 'silent';
+  readonly language: LanguageCode;
+  readonly requestSeq: number;
+  readonly cityRequestSeqRef: React.RefObject<number>;
+  readonly isMountedRef: React.RefObject<boolean>;
+  readonly assessmentRef: React.RefObject<AirQualityAssessment | null>;
+  readonly dispatchWorkspace: React.Dispatch<WorkspaceEvent>;
+  readonly loadCityTelemetry: LoadCityTelemetryFn;
+  readonly onShowToast: (msg: string) => void;
+}
+
+async function runIndiaGeolocationFlow(params: IndiaGeolocationFlowParams): Promise<void> {
+  const {
+    mode,
+    language,
+    requestSeq,
+    cityRequestSeqRef,
+    isMountedRef,
+    assessmentRef,
+    dispatchWorkspace,
+    loadCityTelemetry,
+    onShowToast,
+  } = params;
+
+  if (mode === 'manual') {
+    dispatchWorkspace({ type: 'START_GEOLOCATION' });
+  }
+
+  try {
+    const coords = await requestPositionWithFallback();
+    if (isRequestSuperseded(requestSeq, cityRequestSeqRef, isMountedRef)) return;
+
+    if (!isWithinIndiaBounds(coords.latitude, coords.longitude)) {
+      if (mode === 'manual') {
+        onShowToast(getMessages(language).workspace.gpsOutsideIndiaToast);
+        restoreActiveOrFallback(assessmentRef, dispatchWorkspace, loadCityTelemetry);
+      }
+      return;
+    }
+
+    const detectedCity = buildGeolocatedCity(coords.latitude, coords.longitude);
+    if (shouldSkipSilentRedundantGeo(mode, assessmentRef.current?.city, detectedCity)) return;
+    await loadCityTelemetry(detectedCity, mode === 'manual', 'gps');
+  } catch (err) {
+    if (isRequestSuperseded(requestSeq, cityRequestSeqRef, isMountedRef)) return;
+    if (mode === 'manual') {
+      onShowToast(mapGeoFailureToToast(err, language));
+      restoreActiveOrFallback(assessmentRef, dispatchWorkspace, loadCityTelemetry);
+    }
+  }
+}
+
+function persistAndAnnounceCity(params: {
+  readonly origin: TelemetryOrigin;
+  readonly announceToast: boolean;
+  readonly nextAssessment: AirQualityAssessment;
+  readonly languageRef: React.RefObject<LanguageCode>;
+  readonly onShowToastRef: React.RefObject<(msg: string) => void>;
+}): void {
+  const { origin, announceToast, nextAssessment, languageRef, onShowToastRef } = params;
+  if (origin === 'manual' || origin === 'gps') {
+    savePersistedCityRecord(nextAssessment.city, origin);
+  }
+  if (!announceToast) return;
+  const activeLanguage = languageRef.current;
+  const localizedName =
+    activeLanguage === 'hi' ? nextAssessment.city.hindiName : nextAssessment.city.name;
+  onShowToastRef.current(getMessages(activeLanguage).workspace.telemetryUpdatedToast(localizedName));
+}
+
+async function executeCityTelemetryLoad(params: {
+  readonly city: CityLocation;
+  readonly announceToast: boolean;
+  readonly origin: TelemetryOrigin;
+  readonly controller: AbortController;
+  readonly requestSeq: number;
+  readonly cityRequestSeqRef: React.RefObject<number>;
+  readonly isMountedRef: React.RefObject<boolean>;
+  readonly assessmentRef: React.RefObject<AirQualityAssessment | null>;
+  readonly languageRef: React.RefObject<LanguageCode>;
+  readonly onShowToastRef: React.RefObject<(msg: string) => void>;
+  readonly dispatchWorkspace: React.Dispatch<WorkspaceEvent>;
+}): Promise<void> {
+  const {
+    city,
+    announceToast,
+    origin,
+    controller,
+    requestSeq,
+    cityRequestSeqRef,
+    isMountedRef,
+    assessmentRef,
+    languageRef,
+    onShowToastRef,
+    dispatchWorkspace,
+  } = params;
+
+  dispatchWorkspace({ type: 'START_FETCH', cityName: city.name });
+  try {
+    const nextAssessment = await fetchCityAssessment(city, controller.signal);
+    if (controller.signal.aborted) return;
+    if (isRequestSuperseded(requestSeq, cityRequestSeqRef, isMountedRef)) return;
+
+    dispatchWorkspace({ type: 'TELEMETRY_SUCCESS', assessment: nextAssessment });
+    persistAndAnnounceCity({
+      origin,
+      announceToast,
+      nextAssessment,
+      languageRef,
+      onShowToastRef,
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') return;
+    if (isRequestSuperseded(requestSeq, cityRequestSeqRef, isMountedRef)) return;
+
+    const message =
+      err instanceof Error ? err.message : 'Unable to check live air conditions right now.';
+    const previousAssessment = assessmentRef.current;
+    if (previousAssessment) {
+      onShowToastRef.current(message);
+      dispatchWorkspace({ type: 'TELEMETRY_SUCCESS', assessment: previousAssessment });
+      return;
+    }
+    dispatchWorkspace({ type: 'TELEMETRY_ERROR', message });
+  }
+}
+
+async function executeAssistantTurn(params: {
+  readonly question?: string;
+  readonly audio?: VoiceAudioPayload;
+  readonly autoSpeakReply?: boolean;
+  readonly stayOnCurrentView?: boolean;
+  readonly profile: HouseholdProfileId;
+  readonly language: LanguageCode;
+  readonly autoSpeakVoice: boolean;
+  readonly assessmentRef: React.RefObject<AirQualityAssessment | null>;
+  readonly onSelectTab: (tab: NavTab) => void;
+  readonly dispatchAssistant: React.Dispatch<Parameters<typeof assistantReducer>[1]>;
+}): Promise<AssistantTurn | null> {
+  const currentAssessment = params.assessmentRef.current;
+  if (!currentAssessment) return null;
+
+  params.dispatchAssistant({ type: 'SUBMIT_QUESTION', isVoice: Boolean(params.audio) });
+  if (
+    !params.stayOnCurrentView &&
+    typeof window !== 'undefined' &&
+    window.innerWidth < 1280
+  ) {
+    params.onSelectTab('companion');
+  }
+
+  try {
+    const turn = await postAssistantQuery({
+      question: params.question,
+      audio: params.audio,
+      profile: params.profile,
+      language: params.language,
+      assessment: currentAssessment,
+    });
+    params.dispatchAssistant({ type: 'RESPONSE_SUCCESS', turn });
+
+    if (params.autoSpeakReply && params.autoSpeakVoice) {
+      speakNowText(
+        turn.id,
+        `${turn.response.answer}. ${turn.response.quickActions.join('. ')}`,
+        turn.response.detectedLanguageCode ?? params.language
+      );
+    }
+    return turn;
+  } catch (err) {
+    params.dispatchAssistant({
+      type: 'RESPONSE_ERROR',
+      message: err instanceof Error ? err.message : 'Assistant unavailable.',
+    });
+    return null;
+  }
+}
+
+function attachAutoGeolocationWatcher(params: {
+  readonly isMountedRef: React.RefObject<boolean>;
+  readonly autoGpsStartedRef: React.RefObject<boolean>;
+  readonly manualSelectionCountRef: React.RefObject<number>;
+  readonly onRunSilentGeo: () => void;
+}): () => void {
+  const { isMountedRef, autoGpsStartedRef, manualSelectionCountRef, onRunSilentGeo } = params;
+  let cleanedUp = false;
+  let activeStatus: PermissionStatus | null = null;
+
+  const triggerSilentGeo = () => {
+    if (cleanedUp || autoGpsStartedRef.current || !isMountedRef.current) return;
+    if (manualSelectionCountRef.current > 0) return;
+    if (loadPersistedCityRecord()?.source === 'manual') return;
+    autoGpsStartedRef.current = true;
+    onRunSilentGeo();
+  };
+
+  const onPermissionChange = () => {
+    if (activeStatus?.state === 'granted') {
+      triggerSilentGeo();
+    }
+  };
+
+  void queryGeolocationPermissionStatus().then((status) => {
+    if (cleanedUp || !isMountedRef.current || !status) return;
+    activeStatus = status;
+    if (status.state === 'granted') {
+      triggerSilentGeo();
+    }
+    status.addEventListener('change', onPermissionChange);
+  });
+
+  return () => {
+    cleanedUp = true;
+    activeStatus?.removeEventListener('change', onPermissionChange);
+  };
+}
+
+interface WorkspaceRuntimeRefs {
+  readonly telemetryAbortRef: React.RefObject<AbortController | null>;
+  readonly cityRequestSeqRef: React.RefObject<number>;
+  readonly manualSelectionCountRef: React.RefObject<number>;
+  readonly isMountedRef: React.RefObject<boolean>;
+  readonly autoGpsStartedRef: React.RefObject<boolean>;
+  readonly assessmentRef: React.RefObject<AirQualityAssessment | null>;
+  readonly languageRef: React.RefObject<LanguageCode>;
+  readonly onShowToastRef: React.RefObject<(msg: string) => void>;
+}
+
+function dispatchGeolocationRun(params: {
+  readonly mode: 'manual' | 'silent';
+  readonly refs: WorkspaceRuntimeRefs;
+  readonly dispatchWorkspace: React.Dispatch<WorkspaceEvent>;
+  readonly loadCityTelemetry: LoadCityTelemetryFn;
+}): void {
+  const { mode, refs, dispatchWorkspace, loadCityTelemetry } = params;
+  if (mode === 'manual') {
+    refs.manualSelectionCountRef.current += 1;
+  }
+  const requestSeq = refs.cityRequestSeqRef.current + 1;
+  refs.cityRequestSeqRef.current = requestSeq;
+
+  void runIndiaGeolocationFlow({
+    mode,
+    language: refs.languageRef.current,
+    requestSeq,
+    cityRequestSeqRef: refs.cityRequestSeqRef,
+    isMountedRef: refs.isMountedRef,
+    assessmentRef: refs.assessmentRef,
+    dispatchWorkspace,
+    loadCityTelemetry,
+    onShowToast: refs.onShowToastRef.current,
+  });
+}
+
+function bootstrapWorkspaceMount(params: {
+  readonly ssrAssessment: AirQualityAssessment | null;
+  readonly refs: WorkspaceRuntimeRefs;
+  readonly dispatchWorkspace: React.Dispatch<WorkspaceEvent>;
+  readonly loadCityTelemetry: LoadCityTelemetryFn;
+}): () => void {
+  const { ssrAssessment, refs, dispatchWorkspace, loadCityTelemetry } = params;
+  refs.isMountedRef.current = true;
+
+  const persisted = loadPersistedCityRecord();
+  if (!ssrAssessment) {
+    void loadCityTelemetry(persisted?.city ?? DEFAULT_CITY, false, persisted ? 'restore' : 'boot');
+  } else if (persisted && persisted.city.id !== ssrAssessment.city.id) {
+    void loadCityTelemetry(persisted.city, false, 'restore');
+  }
+
+  let cleanupWatcher = () => {};
+  if (persisted?.source !== 'manual') {
+    cleanupWatcher = attachAutoGeolocationWatcher({
+      isMountedRef: refs.isMountedRef,
+      autoGpsStartedRef: refs.autoGpsStartedRef,
+      manualSelectionCountRef: refs.manualSelectionCountRef,
+      onRunSilentGeo: () =>
+        dispatchGeolocationRun({ mode: 'silent', refs, dispatchWorkspace, loadCityTelemetry }),
+    });
+  }
+
+  return () => {
+    refs.isMountedRef.current = false;
+    refs.autoGpsStartedRef.current = false;
+    refs.telemetryAbortRef.current?.abort();
+    cleanupWatcher();
+  };
 }
 
 /**
@@ -173,7 +482,6 @@ export function useAirQualityWorkspace({
   onSelectTab,
   onShowToast,
 }: UseAirQualityWorkspaceOptions) {
-  const msgs = getMessages(language);
   const [workspace, dispatchWorkspace] = useReducer(
     workspaceReducer,
     initialAssessment,
@@ -186,104 +494,104 @@ export function useAirQualityWorkspace({
   const { cityQuery, setCityQuery, searchingCities, visibleSearchResults } = useCitySearch();
 
   const assessmentRef = useRef<AirQualityAssessment | null>(workspace.assessment);
+  const languageRef = useRef(language);
+  const onShowToastRef = useRef(onShowToast);
   useEffect(() => {
     assessmentRef.current = workspace.assessment;
-  }, [workspace.assessment]);
+    languageRef.current = language;
+    onShowToastRef.current = onShowToast;
+  }, [workspace.assessment, language, onShowToast]);
 
-  const initialBootHandledRef = useRef(Boolean(initialAssessment));
+  const initialAssessmentRef = useRef(initialAssessment);
   const telemetryAbortRef = useRef<AbortController | null>(null);
+  const cityRequestSeqRef = useRef(0);
+  const manualSelectionCountRef = useRef(0);
+  const isMountedRef = useRef(true);
+  const autoGpsStartedRef = useRef(false);
 
-  const loadCityTelemetry = useCallback(
-    async (city: CityLocation, announceToast = false) => {
+  const loadCityTelemetry = useCallback<LoadCityTelemetryFn>(
+    (city, announceToast = false, origin = 'manual') => {
+      if (origin === 'manual') {
+        manualSelectionCountRef.current += 1;
+      }
+      const requestSeq = cityRequestSeqRef.current + 1;
+      cityRequestSeqRef.current = requestSeq;
+
       telemetryAbortRef.current?.abort();
       const controller = new AbortController();
       telemetryAbortRef.current = controller;
 
-      dispatchWorkspace({ type: 'START_FETCH', cityName: city.name });
-      try {
-        const nextAssessment = await fetchCityAssessment(city, controller.signal);
-        if (controller.signal.aborted) return;
-
-        dispatchWorkspace({ type: 'TELEMETRY_SUCCESS', assessment: nextAssessment });
-        if (announceToast) {
-          const localizedName =
-            language === 'hi' ? nextAssessment.city.hindiName : nextAssessment.city.name;
-          onShowToast(msgs.workspace.telemetryUpdatedToast(localizedName));
-        }
-      } catch (err) {
-        if (err instanceof DOMException && err.name === 'AbortError') return;
-        const message =
-          err instanceof Error ? err.message : 'Unable to check live air conditions right now.';
-        const previousAssessment = assessmentRef.current;
-        if (previousAssessment) {
-          onShowToast(message);
-          dispatchWorkspace({ type: 'TELEMETRY_SUCCESS', assessment: previousAssessment });
-        } else {
-          dispatchWorkspace({ type: 'TELEMETRY_ERROR', message });
-        }
-      }
+      return executeCityTelemetryLoad({
+        city,
+        announceToast,
+        origin,
+        controller,
+        requestSeq,
+        cityRequestSeqRef,
+        isMountedRef,
+        assessmentRef,
+        languageRef,
+        onShowToastRef,
+        dispatchWorkspace,
+      });
     },
-    [language, msgs.workspace, onShowToast]
+    []
   );
 
-  useEffect(() => {
-    if (!initialBootHandledRef.current) {
-      initialBootHandledRef.current = true;
-      void loadCityTelemetry(DEFAULT_CITY);
-    }
-  }, [loadCityTelemetry]);
+  useEffect(
+    () =>
+      bootstrapWorkspaceMount({
+        ssrAssessment: initialAssessmentRef.current,
+        refs: {
+          telemetryAbortRef,
+          cityRequestSeqRef,
+          manualSelectionCountRef,
+          isMountedRef,
+          autoGpsStartedRef,
+          assessmentRef,
+          languageRef,
+          onShowToastRef,
+        },
+        dispatchWorkspace,
+        loadCityTelemetry,
+      }),
+    [loadCityTelemetry]
+  );
 
   const handleLocateMe = useCallback(() => {
-    requestIndiaGeolocation({
-      language,
-      assessmentRef,
+    dispatchGeolocationRun({
+      mode: 'manual',
+      refs: {
+        telemetryAbortRef,
+        cityRequestSeqRef,
+        manualSelectionCountRef,
+        isMountedRef,
+        autoGpsStartedRef,
+        assessmentRef,
+        languageRef,
+        onShowToastRef,
+      },
       dispatchWorkspace,
       loadCityTelemetry,
-      onShowToast,
     });
-  }, [language, loadCityTelemetry, onShowToast]);
+  }, [loadCityTelemetry]);
 
   const executeAssistantQuery = useCallback(
-    async (params: {
+    (params: {
       readonly question?: string;
       readonly audio?: VoiceAudioPayload;
       readonly autoSpeakReply?: boolean;
       readonly stayOnCurrentView?: boolean;
-    }): Promise<AssistantTurn | null> => {
-      const currentAssessment = assessmentRef.current;
-      if (!currentAssessment) return null;
-
-      dispatchAssistant({ type: 'SUBMIT_QUESTION', isVoice: Boolean(params.audio) });
-      if (!params.stayOnCurrentView && typeof window !== 'undefined' && window.innerWidth < 1280) {
-        onSelectTab('companion');
-      }
-
-      try {
-        const turn = await postAssistantQuery({
-          question: params.question,
-          audio: params.audio,
-          profile,
-          language,
-          assessment: currentAssessment,
-        });
-        dispatchAssistant({ type: 'RESPONSE_SUCCESS', turn });
-
-        if (params.autoSpeakReply && autoSpeakVoice) {
-          speakNowText(
-            turn.id,
-            `${turn.response.answer}. ${turn.response.quickActions.join('. ')}`,
-            turn.response.detectedLanguageCode ?? language
-          );
-        }
-        return turn;
-      } catch (err) {
-        dispatchAssistant({
-          type: 'RESPONSE_ERROR',
-          message: err instanceof Error ? err.message : 'Assistant unavailable.',
-        });
-        return null;
-      }
-    },
+    }): Promise<AssistantTurn | null> =>
+      executeAssistantTurn({
+        ...params,
+        profile,
+        language,
+        autoSpeakVoice,
+        assessmentRef,
+        onSelectTab,
+        dispatchAssistant,
+      }),
     [autoSpeakVoice, language, onSelectTab, profile]
   );
 

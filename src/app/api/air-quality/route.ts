@@ -61,10 +61,14 @@ function buildCityLocation(params: {
 }): CityLocation {
   const { id, lat, lon, cityName, stateName, isGeo } = params;
   const matchedPreset = !isGeo && id ? INDIAN_CITY_PRESETS.find((c) => c.id === id) : undefined;
+  let hindiName = matchedPreset?.hindiName ?? cityName;
+  if (isGeo && cityName === 'Current Location') {
+    hindiName = 'आपका स्थान';
+  }
   return {
     id: id ?? `loc-${lat.toFixed(2)}-${lon.toFixed(2)}`,
     name: cityName,
-    hindiName: matchedPreset?.hindiName ?? cityName,
+    hindiName,
     state: stateName,
     latitude: lat,
     longitude: lon,
