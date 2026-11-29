@@ -19,6 +19,13 @@ function createSampleAssessment(pm25 = 108): AirQualityAssessment {
     updatedAtLabel: '2:00 PM IST',
     dataSourceLabel: 'Live Open-Meteo CAMS Feed · Indian CPCB NAQI Scale',
     isCachedFallback: false,
+    provenance: {
+      kind: 'model_estimate',
+      freshness: 'fresh',
+      provider: 'Open-Meteo CAMS',
+      locationResolution: 'coordinate_model',
+      limitations: [],
+    },
     cpcb: calculateCpcbAqi(pollutants),
     pollutants,
     weather: {

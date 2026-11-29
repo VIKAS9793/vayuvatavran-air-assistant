@@ -172,6 +172,7 @@ describe('Prompt Security, Key Isolation & Quota Exhaustion Guardrails', () => {
       quickActions: ['Keep windows shut until 1 PM', 'Use damp mopping indoors'],
       whyThisMatters: 'Afternoon mixing reduces near-ground PM2.5.',
       estimatedImpact: 'Lowers inhaled dust by ~40%.',
+      guidanceLevel: 'timed_window',
     });
     expect(valid.success).toBe(true);
 

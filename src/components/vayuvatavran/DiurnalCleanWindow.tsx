@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
-import type { AirQualityAssessment, LanguageCode } from '@/types/airQuality';
+import type { AirQualityAssessment, HourlyAirSlot, LanguageCode } from '@/types/airQuality';
 import { getMessages } from '@/i18n/messages';
 import { computeHourlyChartGeometry } from '@/utils/chartGeometry';
 import { getBandForAqi } from '@/utils/cpcbAqi';
@@ -9,10 +9,33 @@ import { TonalCard } from '@/components/m3e/TonalCard';
 import { AqiStatusChip } from '@/components/m3e/Chips';
 import { M3Icon } from '@/components/m3e/M3Icon';
 import { HourlySvgChart } from '@/components/vayuvatavran/HourlySvgChart';
+import { DataSourceStatus } from '@/components/m3e/DataSourceStatus';
 
 interface DiurnalCleanWindowProps {
   readonly assessment: AirQualityAssessment;
   readonly language: LanguageCode;
+}
+
+type AvailableHourlyAirSlot = HourlyAirSlot & { readonly aqi: number; readonly pm25: number };
+
+function UnavailableForecastCard({
+  assessment,
+  language,
+}: DiurnalCleanWindowProps): React.ReactElement {
+  const msgs = getMessages(language);
+  return (
+    <TonalCard tone="surface-low" className="space-y-2">
+      <h2 className="m3e-section-heading">{msgs.forecast.kicker}</h2>
+      <p className="m3e-supporting text-[var(--md-sys-color-on-surface-variant)]">
+        {msgs.forecast.unavailable}
+      </p>
+      <DataSourceStatus
+        provenance={assessment.provenance}
+        dataSourceLabel={assessment.dataSourceLabel}
+        language={language}
+      />
+    </TonalCard>
+  );
 }
 
 /**
@@ -24,13 +47,19 @@ export function DiurnalCleanWindow({
   language,
 }: DiurnalCleanWindowProps): React.ReactElement {
   const msgs = getMessages(language);
-  const slots = assessment.hourly24h;
+  const slots = assessment.hourly24h.filter(
+    (slot): slot is AvailableHourlyAirSlot =>
+      slot.aqi !== null && slot.pm25 !== null
+  );
+  const usableWindow = assessment.provenance?.freshness === 'fresh' ? assessment.bestWindow : null;
   const [selectedIdx, setSelectedIdx] = useState(0);
 
-  const geometry = computeHourlyChartGeometry(slots, assessment.bestWindow.startHourLabel);
-  if (!geometry) {
-    return <div />;
+  if (!usableWindow || slots.length === 0) {
+    return <UnavailableForecastCard assessment={assessment} language={language} />;
   }
+
+  const geometry = computeHourlyChartGeometry(slots, usableWindow.startHourLabel);
+  if (!geometry) return <div />;
 
   const clampedIdx = Math.min(selectedIdx, Math.max(0, slots.length - 1));
   const selectedCoord = geometry.coords[clampedIdx] ?? geometry.coords[0];
@@ -54,12 +83,12 @@ export function DiurnalCleanWindow({
           </div>
           <h2 className="m3e-section-heading mt-1">
             {msgs.forecast.heading(
-              assessment.bestWindow.startHourLabel,
-              assessment.bestWindow.endHourLabel
+              usableWindow.startHourLabel,
+              usableWindow.endHourLabel
             )}
           </h2>
           <p className="m3e-supporting text-[var(--md-sys-color-on-surface-variant)] mt-1">
-            {language === 'hi' ? assessment.bestWindow.hindiSummary : assessment.bestWindow.summary}
+            {language === 'hi' ? usableWindow.hindiSummary : usableWindow.summary}
           </p>
         </div>
 
@@ -76,7 +105,7 @@ export function DiurnalCleanWindow({
               <span>{msgs.forecast.dustLabel(selectedSlot.pm25)}</span>
               <span>·</span>
               <M3Icon name="air" size={13} />
-              <span>{selectedSlot.windSpeedKmh} km/h</span>
+              <span>{msgs.forecast.windLabel(selectedSlot.windSpeedKmh)}</span>
             </div>
           </div>
           <AqiStatusChip
@@ -142,6 +171,12 @@ export function DiurnalCleanWindow({
           </div>
         </div>
       </div>
+      <DataSourceStatus
+        provenance={assessment.provenance}
+        dataSourceLabel={assessment.dataSourceLabel}
+        language={language}
+        compact
+      />
     </TonalCard>
   );
 }

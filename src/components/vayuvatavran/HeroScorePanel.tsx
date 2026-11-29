@@ -8,6 +8,7 @@ import { MorphingShape, LoadingIndicator } from '@/components/m3e/MorphingShape'
 import { AqiStatusChip } from '@/components/m3e/Chips';
 import { M3Icon } from '@/components/m3e/M3Icon';
 import { IndiaAqiScaleStrip } from '@/components/vayuvatavran/IndiaAqiScaleStrip';
+import { DataSourceStatus } from '@/components/m3e/DataSourceStatus';
 
 interface HeroScorePanelProps {
   readonly assessment: AirQualityAssessment;
@@ -58,11 +59,11 @@ export function HeroScorePanel({
           <div className="flex flex-wrap justify-center sm:justify-start gap-x-6 gap-y-1.5 text-sm">
             <div>
               <span className="opacity-70">{msgs.hero.fineDustLabel}</span>
-              <strong className="font-bold">{pollutants.pm25} µg/m³</strong>
+              <strong className="font-bold">{pollutants.pm25 ?? msgs.dataStatus.unavailable}{pollutants.pm25 === null ? '' : ' µg/m³'}</strong>
             </div>
             <div>
               <span className="opacity-70">{msgs.hero.coarseDustLabel}</span>
-              <strong className="font-bold">{pollutants.pm10} µg/m³</strong>
+              <strong className="font-bold">{pollutants.pm10 ?? msgs.dataStatus.unavailable}{pollutants.pm10 === null ? '' : ' µg/m³'}</strong>
             </div>
             <div>
               <span className="opacity-70">{msgs.hero.mainCauseLabel}</span>
@@ -81,13 +82,19 @@ export function HeroScorePanel({
             </span>
             <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--md-sys-color-surface-container)] text-xs font-medium">
               <M3Icon name="thermostat" size={15} />
-              {weather.temperatureC}°C
+              {weather.temperatureC === null ? msgs.dataStatus.unavailable : `${weather.temperatureC}°C`}
             </span>
           </div>
         </div>
       </div>
 
       <IndiaAqiScaleStrip currentBand={cpcb.band} language={language} />
+      <DataSourceStatus
+        provenance={assessment.provenance}
+        dataSourceLabel={assessment.dataSourceLabel}
+        language={language}
+        compact
+      />
     </div>
   );
 }

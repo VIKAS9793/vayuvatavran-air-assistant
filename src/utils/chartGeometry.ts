@@ -1,9 +1,14 @@
 import type { HourlyAirSlot } from '@/types/airQuality';
 
+export type ChartableHourlyAirSlot = HourlyAirSlot & {
+  readonly aqi: number;
+  readonly pm25: number;
+};
+
 export interface ChartCoordPoint {
   readonly x: number;
   readonly y: number;
-  readonly slot: HourlyAirSlot;
+  readonly slot: ChartableHourlyAirSlot;
   readonly index: number;
 }
 
@@ -29,17 +34,20 @@ export function computeHourlyChartGeometry(
   slots: readonly HourlyAirSlot[],
   cleanWindowStartLabel: string
 ): HourlyChartGeometry | null {
-  const firstSlot = slots[0];
-  if (!firstSlot || slots.length === 0) return null;
+  const chartableSlots = slots.filter(
+    (slot): slot is ChartableHourlyAirSlot => slot.aqi !== null && slot.pm25 !== null
+  );
+  const firstSlot = chartableSlots[0];
+  if (!firstSlot || chartableSlots.length === 0) return null;
 
   const width = 760;
   const height = 170;
   const padX = 24;
   const padY = 22;
-  const maxAqi = Math.max(200, ...slots.map((s) => s.aqi));
+  const maxAqi = Math.max(200, ...chartableSlots.map((s) => s.aqi));
 
-  const coords: ChartCoordPoint[] = slots.map((slot, index) => {
-    const x = padX + (index / Math.max(1, slots.length - 1)) * (width - padX * 2);
+  const coords: ChartCoordPoint[] = chartableSlots.map((slot, index) => {
+    const x = padX + (index / Math.max(1, chartableSlots.length - 1)) * (width - padX * 2);
     const y = height - padY - (Math.min(slot.aqi, maxAqi) / maxAqi) * (height - padY * 2);
     return { x, y, slot, index };
   });
@@ -59,9 +67,9 @@ export function computeHourlyChartGeometry(
       ? `${curvePath} L ${lastCoord.x.toFixed(1)} ${height - padY} L ${firstCoord.x.toFixed(1)} ${height - padY} Z`
       : '';
 
-  const foundStart = slots.findIndex((s) => s.hourLabel === cleanWindowStartLabel);
+  const foundStart = chartableSlots.findIndex((s) => s.hourLabel === cleanWindowStartLabel);
   const cleanStartIdx = Math.max(0, foundStart);
-  const cleanEndIdx = Math.min(slots.length - 1, cleanStartIdx + 3);
+  const cleanEndIdx = Math.min(chartableSlots.length - 1, cleanStartIdx + 3);
   const xStart = coords[cleanStartIdx]?.x ?? padX;
   const xEnd = coords[cleanEndIdx]?.x ?? padX + 90;
 

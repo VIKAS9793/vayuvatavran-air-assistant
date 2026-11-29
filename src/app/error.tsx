@@ -13,7 +13,7 @@ interface RouteErrorBoundaryProps {
  * App Router error boundary catching unexpected client rendering failures gracefully.
  */
 export default function RouteErrorBoundary({
-  error,
+  error: _error,
   reset,
 }: RouteErrorBoundaryProps): React.ReactElement {
   return (
@@ -24,7 +24,7 @@ export default function RouteErrorBoundary({
           <h1 className="m3e-section-heading">Something went wrong</h1>
         </div>
         <p className="m3e-supporting opacity-90">
-          {error.message || 'Unable to load the air quality view cleanly.'}
+          Unable to load the air quality view cleanly. Your air data is not lost. Please reload and try again.
         </p>
         <ExpressiveButton
           onClick={reset}

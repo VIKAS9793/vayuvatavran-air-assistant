@@ -198,7 +198,7 @@ const POLLUTANT_LABELS: Record<PollutantKey, { label: string; unit: string }> = 
  * Computes CPCB NAQI sub-indices, dominant pollutant, category band, and M3E emblem shape.
  */
 export function calculateCpcbAqi(readings: PollutantReadings): CpcbAqiResult {
-  const values: Record<PollutantKey, number> = {
+  const values: Record<PollutantKey, number | null> = {
     pm25: readings.pm25,
     pm10: readings.pm10,
     no2: readings.no2,
@@ -207,13 +207,15 @@ export function calculateCpcbAqi(readings: PollutantReadings): CpcbAqiResult {
     o3: readings.o3,
   };
 
-  const subIndices: CpcbSubIndexResult[] = (Object.keys(values) as PollutantKey[]).map((key) => ({
-    pollutant: key,
-    label: POLLUTANT_LABELS[key].label,
-    concentration: Number(Math.max(0, values[key]).toFixed(1)),
-    unit: POLLUTANT_LABELS[key].unit,
-    subIndex: computeSubIndex(key, values[key]),
-  }));
+  const subIndices: CpcbSubIndexResult[] = (Object.keys(values) as PollutantKey[])
+    .filter((key) => typeof values[key] === 'number' && Number.isFinite(values[key]))
+    .map((key) => ({
+      pollutant: key,
+      label: POLLUTANT_LABELS[key].label,
+      concentration: Number(Math.max(0, values[key] ?? 0).toFixed(1)),
+      unit: POLLUTANT_LABELS[key].unit,
+      subIndex: computeSubIndex(key, values[key] ?? 0),
+    }));
 
   let dominant = subIndices[0];
   if (!dominant) {

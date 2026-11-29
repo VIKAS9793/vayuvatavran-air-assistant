@@ -1,20 +1,14 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
+import { SERVER_CONFIG } from '@/config/server';
+import { fetchAirQualityAssessment } from '@/services/openMeteo';
 import { generateAssistantAdvice, isValidAudioPayload } from '@/services/geminiAssistant';
 import { isTrustedOrigin } from '@/utils/security';
 import { logServerError } from '@/utils/logger';
-import {
-  ALLOWED_AUDIO_MIMES,
-  CITY_LANDMARK_KEYS,
-  type AirQualityAssessment,
-} from '@/types/airQuality';
-
-const MAX_REQUEST_BYTES = 700_000;
+import { isWithinIndiaBounds } from '@/data/indianCities';
+import { ALLOWED_AUDIO_MIMES, CITY_LANDMARK_KEYS, type CityLocation } from '@/types/airQuality';
 
 export const dynamic = 'force-dynamic';
-const RATE_WINDOW_MS = 60_000;
-const RATE_MAX_REQUESTS = 15;
-const MAX_RATE_TRACKED_CLIENTS = 1000;
 
 const audioPayloadSchema = z.object({
   mimeType: z.enum(ALLOWED_AUDIO_MIMES),
@@ -26,95 +20,24 @@ const audioPayloadSchema = z.object({
   durationMs: z.number().min(300).max(20_000).optional(),
 });
 
+const cityPayloadSchema = z.object({
+  id: z.string().trim().min(1).max(80),
+  name: z.string().trim().min(1).max(80),
+  hindiName: z.string().trim().min(1).max(80),
+  state: z.string().trim().min(1).max(80),
+  latitude: z.number().min(-90).max(90),
+  longitude: z.number().min(-180).max(180),
+  landmarkKey: z.enum(CITY_LANDMARK_KEYS),
+  isGeolocated: z.boolean().optional(),
+});
+
 export const assistantPayloadSchema = z
   .object({
     question: z.string().trim().min(2).max(400).optional(),
     audio: audioPayloadSchema.optional(),
     profile: z.enum(['general', 'kids', 'asthma', 'elderly', 'commuter']),
     language: z.enum(['en', 'hi']).default('en'),
-    assessment: z.object({
-      city: z.object({
-        id: z.string(),
-        name: z.string().max(80),
-        hindiName: z.string().max(80),
-        state: z.string().max(80),
-        latitude: z.number(),
-        longitude: z.number(),
-        landmarkKey: z.enum(CITY_LANDMARK_KEYS),
-      }),
-      updatedAtIso: z.string(),
-      updatedAtLabel: z.string(),
-      dataSourceLabel: z.string(),
-      isCachedFallback: z.boolean(),
-      cpcb: z.object({
-        aqi: z.number().min(0).max(500),
-        band: z.enum(['good', 'satisfactory', 'moderate', 'poor', 'very_poor', 'severe']),
-        label: z.string(),
-        hindiLabel: z.string(),
-        rangeLabel: z.string(),
-        iconKey: z.enum(['wind', 'leaf', 'cloud-sun', 'alert-triangle', 'shield-alert', 'flame']),
-        m3Shape: z.enum([
-          'Flower',
-          'Clover4Leaf',
-          'Circle',
-          'Pill',
-          'Cookie9Sided',
-          'Cookie6Sided',
-          'Cookie4Sided',
-          'Slanted',
-          'Burst8',
-          'Pentagon',
-        ]),
-        dominantPollutant: z.enum(['pm25', 'pm10', 'no2', 'so2', 'co', 'o3']),
-        dominantLabel: z.string(),
-        healthHeadline: z.string(),
-        hindiHeadline: z.string(),
-        subIndices: z.array(
-          z.object({
-            pollutant: z.enum(['pm25', 'pm10', 'no2', 'so2', 'co', 'o3']),
-            label: z.string(),
-            concentration: z.number(),
-            unit: z.string(),
-            subIndex: z.number(),
-          })
-        ),
-      }),
-      pollutants: z.object({
-        pm25: z.number(),
-        pm10: z.number(),
-        no2: z.number(),
-        so2: z.number(),
-        coMgM3: z.number(),
-        o3: z.number(),
-      }),
-      weather: z.object({
-        temperatureC: z.number(),
-        humidityPct: z.number(),
-        windSpeedKmh: z.number(),
-        inversionRisk: z.enum(['low', 'moderate', 'high']),
-      }),
-      hourly24h: z.array(
-        z.object({
-          isoTime: z.string(),
-          hourLabel: z.string(),
-          aqi: z.number(),
-          pm25: z.number(),
-          band: z.enum(['good', 'satisfactory', 'moderate', 'poor', 'very_poor', 'severe']),
-          windSpeedKmh: z.number(),
-          temperatureC: z.number(),
-        })
-      ),
-      bestWindow: z.object({
-        startHourLabel: z.string(),
-        endHourLabel: z.string(),
-        avgAqi: z.number(),
-        avgPm25: z.number(),
-        peakPm25: z.number(),
-        exposureReductionPct: z.number(),
-        summary: z.string(),
-        hindiSummary: z.string(),
-      }),
-    }),
+    city: cityPayloadSchema,
   })
   .refine((data) => Boolean(data.question?.trim()) || Boolean(data.audio), {
     message: 'Please provide a text question or voice recording.',
@@ -122,21 +45,30 @@ export const assistantPayloadSchema = z
 
 const requestLog = new Map<string, number[]>();
 
-function isRateLimited(clientKey: string): boolean {
+function getRateLimitHeaders(remaining: number): Record<string, string> {
+  return {
+    'X-RateLimit-Limit': String(SERVER_CONFIG.assistantRateMaxRequests),
+    'X-RateLimit-Remaining': String(Math.max(0, remaining)),
+  };
+}
+
+function isRateLimited(clientKey: string): { limited: boolean; remaining: number } {
   const now = Date.now();
-  if (!requestLog.has(clientKey) && requestLog.size >= MAX_RATE_TRACKED_CLIENTS) {
+  if (!requestLog.has(clientKey) && requestLog.size >= SERVER_CONFIG.assistantMaxRateTrackedClients) {
     const oldest = requestLog.keys().next().value;
     if (oldest !== undefined) requestLog.delete(oldest);
   }
 
-  const recent = (requestLog.get(clientKey) ?? []).filter((t) => now - t < RATE_WINDOW_MS);
-  if (recent.length >= RATE_MAX_REQUESTS) {
+  const recent = (requestLog.get(clientKey) ?? []).filter(
+    (timestamp) => now - timestamp < SERVER_CONFIG.assistantRateWindowMs
+  );
+  if (recent.length >= SERVER_CONFIG.assistantRateMaxRequests) {
     requestLog.set(clientKey, recent);
-    return true;
+    return { limited: true, remaining: 0 };
   }
   recent.push(now);
   requestLog.set(clientKey, recent);
-  return false;
+  return { limited: false, remaining: SERVER_CONFIG.assistantRateMaxRequests - recent.length };
 }
 
 async function readBoundedJsonBody(request: Request): Promise<
@@ -144,7 +76,7 @@ async function readBoundedJsonBody(request: Request): Promise<
   | { ok: false; status: 400 | 413; error: string }
 > {
   const declaredLen = Number(request.headers.get('content-length') ?? '0');
-  if (Number.isFinite(declaredLen) && declaredLen > MAX_REQUEST_BYTES) {
+  if (Number.isFinite(declaredLen) && declaredLen > SERVER_CONFIG.assistantMaxRequestBytes) {
     return { ok: false, status: 413, error: 'Request payload exceeds size limit.' };
   }
 
@@ -155,7 +87,7 @@ async function readBoundedJsonBody(request: Request): Promise<
     return { ok: false, status: 400, error: 'Unable to read request body.' };
   }
 
-  if (Buffer.byteLength(rawText, 'utf8') > MAX_REQUEST_BYTES) {
+  if (Buffer.byteLength(rawText, 'utf8') > SERVER_CONFIG.assistantMaxRequestBytes) {
     return { ok: false, status: 413, error: 'Request payload exceeds size limit.' };
   }
 
@@ -166,9 +98,13 @@ async function readBoundedJsonBody(request: Request): Promise<
   }
 }
 
+function isValidCityLocation(city: CityLocation): boolean {
+  return isWithinIndiaBounds(city.latitude, city.longitude);
+}
+
 /**
- * Protected server-side Gemini assistant endpoint handling both typed family questions
- * and base64 multimodal Indian voice recordings with CSRF origin, payload-size, rate-limit, and Zod checks.
+ * Protected assistant endpoint. The browser submits only city identity and user intent;
+ * authoritative air-quality telemetry is fetched again on the server before prompting AI.
  */
 export async function POST(request: Request): Promise<NextResponse> {
   if (!isTrustedOrigin(request)) {
@@ -180,10 +116,18 @@ export async function POST(request: Request): Promise<NextResponse> {
 
   const forwarded = request.headers.get('x-forwarded-for') ?? 'local';
   const clientIp = forwarded.split(',')[0]?.trim() || 'local';
-  if (isRateLimited(clientIp)) {
+  const rate = isRateLimited(clientIp);
+  if (rate.limited) {
     return NextResponse.json(
-      { error: 'Rate limit reached. Please wait a minute before asking again.' },
-      { status: 429, headers: { 'Retry-After': '60', 'Cache-Control': 'no-store' } }
+      { error: 'Rate limit reached. Please wait before asking again.' },
+      {
+        status: 429,
+        headers: {
+          ...getRateLimitHeaders(0),
+          'Retry-After': String(Math.ceil(SERVER_CONFIG.assistantRateWindowMs / 1000)),
+          'Cache-Control': 'no-store',
+        },
+      }
     );
   }
 
@@ -197,32 +141,41 @@ export async function POST(request: Request): Promise<NextResponse> {
     return NextResponse.json({ error: 'Invalid assistant request payload.' }, { status: 400 });
   }
 
+  const city = parsed.data.city as CityLocation;
+  if (!isValidCityLocation(city)) {
+    return NextResponse.json({ error: 'Assistant location must be within India.' }, { status: 422 });
+  }
+
   if (parsed.data.audio && !isValidAudioPayload(parsed.data.audio)) {
     return NextResponse.json(
-      { error: 'Recorded audio exceeded the 12-second size limit or used an unsupported format.' },
+      { error: 'Recorded audio exceeded the configured size limit or used an unsupported format.' },
       { status: 400 }
     );
   }
 
   try {
+    const assessment = await fetchAirQualityAssessment(city);
     const result = await generateAssistantAdvice({
       question: parsed.data.question,
       audio: parsed.data.audio,
       profile: parsed.data.profile,
       language: parsed.data.language,
-      assessment: parsed.data.assessment as AirQualityAssessment,
+      assessment,
     });
     return NextResponse.json(result, {
       headers: {
+        ...getRateLimitHeaders(rate.remaining),
         'Cache-Control': 'no-store',
-        'X-RateLimit-Limit': String(RATE_MAX_REQUESTS),
       },
     });
   } catch (err) {
     logServerError('assistant/route', err);
     return NextResponse.json(
-      { error: 'Assistant temporarily unavailable. Please retry shortly.' },
-      { status: 500, headers: { 'Cache-Control': 'no-store' } }
+      { error: 'Air-quality data is temporarily unavailable. Please retry shortly.' },
+      {
+        status: 503,
+        headers: { ...getRateLimitHeaders(rate.remaining), 'Cache-Control': 'no-store' },
+      }
     );
   }
 }

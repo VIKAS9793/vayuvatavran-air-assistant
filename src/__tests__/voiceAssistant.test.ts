@@ -16,7 +16,6 @@ import {
 import { assistantPayloadSchema } from '@/app/api/assistant/route';
 import { resolveSpeechLocale } from '@/utils/shareAndTts';
 import { DEFAULT_CITY } from '@/data/indianCities';
-import { calculateCpcbAqi } from '@/utils/cpcbAqi';
 
 describe('1-Tap Indian Voice Query FSM, Audio Guardrails & Regional Speech', () => {
   it('transitions voice FSM cleanly through recording, silence interception, analysis, and error recovery', () => {
@@ -100,36 +99,6 @@ describe('1-Tap Indian Voice Query FSM, Audio Guardrails & Regional Speech', () 
   });
 
   it('accepts voice-only payload in assistantPayloadSchema while rejecting empty payloads', () => {
-    const cpcb = calculateCpcbAqi({
-      pm25: 90,
-      pm10: 140,
-      no2: 30,
-      so2: 10,
-      coMgM3: 0.8,
-      o3: 32,
-    });
-    const baseAssessment = {
-      city: DEFAULT_CITY,
-      updatedAtIso: new Date().toISOString(),
-      updatedAtLabel: '11:00 AM IST',
-      dataSourceLabel: 'Live local air check',
-      isCachedFallback: false,
-      cpcb,
-      pollutants: { pm25: 90, pm10: 140, no2: 30, so2: 10, coMgM3: 0.8, o3: 32 },
-      weather: { temperatureC: 27, humidityPct: 55, windSpeedKmh: 9, inversionRisk: 'moderate' as const },
-      hourly24h: [],
-      bestWindow: {
-        startHourLabel: '2 PM',
-        endHourLabel: '5 PM',
-        avgAqi: 135,
-        avgPm25: 62,
-        peakPm25: 110,
-        exposureReductionPct: 42,
-        summary: 'Summary',
-        hindiSummary: 'सारांश',
-      },
-    };
-
     const validVoiceOnly = assistantPayloadSchema.safeParse({
       audio: {
         mimeType: 'audio/webm',
@@ -138,14 +107,14 @@ describe('1-Tap Indian Voice Query FSM, Audio Guardrails & Regional Speech', () 
       },
       profile: 'kids',
       language: 'en',
-      assessment: baseAssessment,
+      city: DEFAULT_CITY,
     });
     expect(validVoiceOnly.success).toBe(true);
 
     const missingBoth = assistantPayloadSchema.safeParse({
       profile: 'kids',
       language: 'en',
-      assessment: baseAssessment,
+      city: DEFAULT_CITY,
     });
     expect(missingBoth.success).toBe(false);
   });

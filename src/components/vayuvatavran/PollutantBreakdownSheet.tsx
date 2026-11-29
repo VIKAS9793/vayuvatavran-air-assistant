@@ -33,7 +33,7 @@ export function PollutantBreakdownSheet({
     >
       {assessment ? (
         <div className="space-y-4">
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+          <div className="m3e-pollutant-grid">
             {assessment.cpcb.subIndices.map((sub) => (
               <div
                 key={sub.pollutant}

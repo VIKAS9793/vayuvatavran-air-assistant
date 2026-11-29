@@ -27,6 +27,108 @@
   }
 }
 
+@layer components {
+  /* The workspace adapts to the width left after navigation and page padding. */
+  .workspace-stage-container {
+    container: workspace-stage / inline-size;
+  }
+
+  .workspace-stage {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+    gap: var(--space-6);
+  }
+
+  .workspace-main {
+    container: workspace-main / inline-size;
+  }
+
+  .workspace-assistant {
+    width: 100%;
+    min-width: 0;
+  }
+
+  @container workspace-stage (min-width: 1220px) {
+    .workspace-stage {
+      grid-template-columns: minmax(0, 1fr) minmax(320px, 370px);
+    }
+
+    .workspace-assistant {
+      position: sticky;
+      top: 104px;
+      width: 370px;
+    }
+  }
+
+  .m3e-today-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-5);
+    align-items: stretch;
+  }
+
+  @container workspace-main (min-width: 980px) {
+    .m3e-today-layout {
+      grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr);
+    }
+  }
+
+  .m3e-triage-column {
+    container: triage-column / inline-size;
+  }
+
+  .m3e-triage-grid,
+  .m3e-impact-grid,
+  .m3e-habits-grid,
+  .m3e-aqi-scale-grid,
+  .m3e-pollutant-grid,
+  .m3e-city-search-grid,
+  .m3e-city-popular-grid {
+    display: grid;
+    gap: var(--space-4);
+  }
+
+  .m3e-triage-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  }
+
+  .m3e-impact-grid-container,
+  .m3e-habits-grid-container,
+  .m3e-aqi-scale-container {
+    container-type: inline-size;
+  }
+
+  .m3e-impact-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  }
+
+  .m3e-habits-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
+    gap: var(--space-5);
+  }
+
+  .m3e-aqi-scale-grid {
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: var(--space-2);
+  }
+
+  .m3e-pollutant-grid {
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: var(--space-3);
+  }
+
+  .m3e-city-search-grid,
+  .m3e-city-popular-grid {
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: var(--space-2);
+  }
+
+  .m3e-city-popular-grid {
+    gap: 10px;
+  }
+}
+
 /* M3 Expressive Typography Scale */
 .m3e-display {
   font-family: var(--font-display), system-ui, sans-serif;

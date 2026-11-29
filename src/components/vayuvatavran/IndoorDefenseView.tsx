@@ -17,6 +17,16 @@ interface IndoorDefenseViewProps {
   readonly onToggleHack: (id: string) => void;
 }
 
+function getIndoorHeadline(
+  bestWindow: AirQualityAssessment['bestWindow'],
+  shouldSealNow: boolean,
+  messages: ReturnType<typeof getMessages>
+): string {
+  if (!bestWindow) return messages.indoor.unavailableHeadline;
+  if (shouldSealNow) return messages.indoor.shutHeadline(bestWindow.startHourLabel);
+  return messages.indoor.safeHeadline(bestWindow.startHourLabel, bestWindow.endHourLabel);
+}
+
 /**
  * Low-cost practical indoor air checklist tailored to live city CPCB NAQI and cleanly aired hours.
  */
@@ -28,12 +38,11 @@ export function IndoorDefenseView({
 }: IndoorDefenseViewProps): React.ReactElement {
   const msgs = getMessages(language);
   const { cpcb, bestWindow, city } = assessment;
-  const shouldSealNow = cpcb.aqi >= 150;
+  const usableWindow = assessment.provenance?.freshness === 'fresh' ? bestWindow : null;
+  const shouldSealNow = cpcb.aqi >= 150 || !usableWindow;
   const tts = useSpeechReader();
   const hacks = getIndoorDefenseTips(assessment, language);
-  const headline = shouldSealNow
-    ? msgs.indoor.shutHeadline(bestWindow.startHourLabel)
-    : msgs.indoor.safeHeadline(bestWindow.startHourLabel, bestWindow.endHourLabel);
+  const headline = getIndoorHeadline(usableWindow, shouldSealNow, msgs);
   const cityName = language === 'hi' ? city.hindiName : city.name;
   const bandLabel = language === 'hi' ? cpcb.hindiLabel : cpcb.label;
 
@@ -72,7 +81,7 @@ export function IndoorDefenseView({
           <div className="md:col-span-5">
             <div className="p-1.5 rounded-[26px] m3e-illustration-frame shadow-xs">
               <M3ExpressiveIllustration
-                src="/images/indoor-cozy-home.jpg"
+                src="/images/indoor-cozy-home-960.webp"
                 alt="Sunlit Indian home interior with indoor plants, floor mop, and kitchen exhaust hood"
                 width={480}
                 height={360}

@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useReducer, useState } from 'react';
 import type { AirQualityAssessment } from '@/types/airQuality';
 import { DEFAULT_CITY } from '@/data/indianCities';
-import { getMessages } from '@/i18n/messages';
+import { getMessages, loadMessages } from '@/i18n/messages';
 import { resolveFallbackCity } from '@/utils/cityPersistence';
 import { buildFamilyAdvisoryText, buildWhatsAppShareUrl, stopSpeaking } from '@/utils/shareAndTts';
 import { INITIAL_UI_STATE, uiNavigationReducer, type NavTab } from '@/machines/appStateMachine';
@@ -182,6 +182,17 @@ export function VayuVatavranApp({
   initialAssessment,
 }: VayuVatavranAppProps): React.ReactElement {
   const { prefs, updatePrefs } = useStoredPreferences();
+  const [, refreshLocale] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    void loadMessages(prefs.language).then(() => {
+      if (active) refreshLocale((value) => value + 1);
+    });
+    return () => {
+      active = false;
+    };
+  }, [prefs.language]);
   const [uiState, dispatchUi] = useReducer(uiNavigationReducer, INITIAL_UI_STATE);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 

@@ -88,9 +88,9 @@ export function TopContextHeader({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <div className="hidden sm:flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[var(--md-sys-color-surface-container-low)] text-xs text-[var(--md-sys-color-on-surface-variant)]">
+          <div className="hidden min-w-0 max-w-full sm:flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[var(--md-sys-color-surface-container-low)] text-xs text-[var(--md-sys-color-on-surface-variant)]">
             <span className="w-2 h-2 rounded-full bg-[var(--md-sys-color-success)]" aria-hidden="true" />
-            <span className="font-medium">{sourceLabel}</span>
+            <span className="font-medium truncate">{sourceLabel}</span>
             <span aria-hidden="true">·</span>
             <span>{updatedAtLabel}</span>
           </div>

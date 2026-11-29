@@ -77,9 +77,9 @@ export function ExpandableCard({
         type="button"
         aria-expanded={expanded}
         onClick={() => setExpanded((prev) => !prev)}
-        className="w-full text-left p-5 sm:p-6 flex items-center justify-between gap-4 cursor-pointer hover:brightness-97 transition-all"
+        className="w-full min-w-0 text-left p-5 sm:p-6 flex items-center justify-between gap-4 cursor-pointer hover:brightness-97 transition-all"
       >
-        <div className="flex items-start gap-4 min-w-0">
+        <div className="flex min-w-0 flex-1 items-start gap-4">
           {icon ? (
             <div className="w-11 h-11 rounded-2xl bg-[var(--md-sys-color-surface-container-lowest)]/80 flex items-center justify-center shrink-0">
               {icon}
@@ -87,7 +87,7 @@ export function ExpandableCard({
           ) : null}
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <h3 className="m3e-card-heading">{title}</h3>
+              <h3 className="m3e-card-heading break-words">{title}</h3>
               {badge ? (
                 <span className="m3e-meta px-2.5 py-0.5 rounded-full bg-[var(--md-sys-color-surface-container-lowest)]/75 font-medium">
                   {badge}
@@ -95,7 +95,7 @@ export function ExpandableCard({
               ) : null}
             </div>
             {subtitle ? (
-              <p className="m3e-supporting opacity-85 mt-1">{subtitle}</p>
+              <p className="m3e-supporting break-words opacity-85 mt-1">{subtitle}</p>
             ) : null}
           </div>
         </div>

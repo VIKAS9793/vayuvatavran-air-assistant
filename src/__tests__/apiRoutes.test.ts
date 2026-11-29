@@ -6,33 +6,6 @@ import { clearGeocodeCacheForTest } from '@/services/indiaGeocoding';
 import { clearTelemetryCacheForTest } from '@/services/openMeteo';
 import { resetQuotaGuardrailsForTest } from '@/services/geminiAssistant';
 import { DEFAULT_CITY } from '@/data/indianCities';
-import { calculateCpcbAqi } from '@/utils/cpcbAqi';
-
-function buildRouteTestAssessment() {
-  const pollutants = { pm25: 102, pm10: 158, no2: 36, so2: 11, coMgM3: 0.9, o3: 34 };
-  return {
-    city: DEFAULT_CITY,
-    updatedAtIso: '2026-11-28T06:00:00.000Z',
-    updatedAtLabel: '11:30 AM IST',
-    dataSourceLabel: 'Live local air check',
-    isCachedFallback: false,
-    cpcb: calculateCpcbAqi(pollutants),
-    pollutants,
-    weather: { temperatureC: 27, humidityPct: 50, windSpeedKmh: 9, inversionRisk: 'moderate' as const },
-    hourly24h: [],
-    bestWindow: {
-      startHourLabel: '1 PM',
-      endHourLabel: '4 PM',
-      avgAqi: 132,
-      avgPm25: 64,
-      peakPm25: 118,
-      exposureReductionPct: 44,
-      summary: 'Cleaner breeze window: 1 PM-4 PM.',
-      hindiSummary: '1 PM-4 PM सबसे साफ समय है।',
-    },
-  };
-}
-
 describe('Next.js App Router API Integration & Security Suites', () => {
   beforeEach(() => {
     clearGeocodeCacheForTest();
@@ -197,11 +170,34 @@ describe('Next.js App Router API Integration & Security Suites', () => {
     expect((await postAssistant(invalidJsonReq)).status).toBe(400);
 
     vi.stubEnv('GEMINI_API_KEY', '');
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        const times = Array.from(
+          { length: 30 },
+          (_, index) => `2026-11-28T${(index % 24).toString().padStart(2, '0')}:00`
+        );
+        return new Response(
+          JSON.stringify({
+            hourly: {
+              time: times,
+              pm2_5: times.map(() => 90),
+              pm10: times.map(() => 140),
+              nitrogen_dioxide: times.map(() => 30),
+              sulphur_dioxide: times.map(() => 10),
+              carbon_monoxide: times.map(() => 800),
+              ozone: times.map(() => 32),
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      })
+    );
     const validPayload = {
       question: 'Can my child play outside in Mumbai today?',
       profile: 'kids',
       language: 'en',
-      assessment: buildRouteTestAssessment(),
+      city: DEFAULT_CITY,
     };
 
     const okReq = new Request('https://vayuvatavran.netlify.app/api/assistant', {

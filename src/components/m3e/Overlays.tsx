@@ -90,10 +90,10 @@ export function BottomSheet({
       >
         <div className="w-10 h-1.5 rounded-full bg-[var(--md-sys-color-outline-variant)] mx-auto mb-5 sm:hidden" />
         <div className="flex items-start justify-between gap-4 mb-5">
-          <div>
-            <h2 className="m3e-section-heading">{title}</h2>
+          <div className="min-w-0 flex-1">
+            <h2 className="m3e-section-heading break-words">{title}</h2>
             {subtitle ? (
-              <p className="m3e-supporting text-[var(--md-sys-color-on-surface-variant)] mt-1">
+              <p className="m3e-supporting break-words text-[var(--md-sys-color-on-surface-variant)] mt-1">
                 {subtitle}
               </p>
             ) : null}
