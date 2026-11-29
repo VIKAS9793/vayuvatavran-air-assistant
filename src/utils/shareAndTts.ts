@@ -24,13 +24,19 @@ export function buildFamilyAdvisoryText(
   profile: HouseholdProfileId,
   language: LanguageCode
 ): string {
-  const { city, cpcb, bestWindow, pollutants } = assessment;
+  const { city, cpcb, pollutants } = assessment;
+  const bestWindow = assessment.provenance?.freshness === 'fresh' ? assessment.bestWindow : null;
   const triage = buildPersonalizedTriage(assessment, profile);
   const isHi = language === 'hi';
 
+  let windowText = 'Reliable window unavailable';
+  if (isHi) windowText = 'विश्वसनीय समय उपलब्ध नहीं';
+  if (bestWindow) windowText = `${bestWindow.startHourLabel}-${bestWindow.endHourLabel}`;
+  let pm25Text = isHi ? 'उपलब्ध नहीं' : 'Unavailable';
+  if (pollutants.pm25 !== null) pm25Text = `${pollutants.pm25} µg/m³`;
   const raw = isHi
-    ? `*VayuVatavran परिवार सलाह (${city.hindiName})*\nवायु स्तर: ${cpcb.aqi} (${cpcb.hindiLabel}) · बारीक धूल: ${pollutants.pm25} µg/m³\nसाफ हवा का समय: ${bestWindow.startHourLabel}-${bestWindow.endHourLabel}\n\n• ${triage.map((t) => t.hindiTitle).join('\n• ')}\n\n${cpcb.hindiHeadline}`
-    : `*VayuVatavran Family Advisory (${city.name})*\nAir Quality Score: ${cpcb.aqi} (${cpcb.label}) · Fine Dust: ${pollutants.pm25} µg/m³\nCleanest Hours: ${bestWindow.startHourLabel}-${bestWindow.endHourLabel}\n\n• ${triage.map((t) => t.title).join('\n• ')}\n\n${cpcb.healthHeadline}`;
+    ? `*VayuVatavran परिवार सलाह (${city.hindiName})*\nवायु स्तर: ${cpcb.aqi} (${cpcb.hindiLabel}) · बारीक धूल: ${pm25Text}\nसाफ हवा का समय: ${windowText}\n\n• ${triage.map((t) => t.hindiTitle).join('\n• ')}\n\n${cpcb.hindiHeadline}`
+    : `*VayuVatavran Family Advisory (${city.name})*\nAir Quality Score: ${cpcb.aqi} (${cpcb.label}) · Fine Dust: ${pm25Text}\nCleanest Hours: ${windowText}\n\n• ${triage.map((t) => t.title).join('\n• ')}\n\n${cpcb.healthHeadline}`;
 
   return stripEmDashes(raw);
 }

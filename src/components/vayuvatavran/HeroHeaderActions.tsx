@@ -23,6 +23,10 @@ interface HeroHeaderActionsProps {
   readonly onOpenVideoGuide?: () => void;
 }
 
+function getFreshBestWindow(assessment: AirQualityAssessment): AirQualityAssessment['bestWindow'] {
+  return assessment.provenance?.freshness === 'fresh' ? assessment.bestWindow : null;
+}
+
 /**
  * Top editorial hero row featuring localized summary controls, narration/share pills,
  * key CTAs, and the framed Indian family artwork.
@@ -41,7 +45,10 @@ export function HeroHeaderActions({
 }: HeroHeaderActionsProps): React.ReactElement {
   const msgs = getMessages(language);
   const tts = useSpeechReader();
-  const { cpcb, city, bestWindow } = assessment;
+  const { cpcb, city } = assessment;
+  const bestWindow = getFreshBestWindow(assessment);
+  const bestStart = bestWindow?.startHourLabel ?? msgs.hero.bestTimeUnavailable;
+  const bestEnd = bestWindow?.endHourLabel ?? msgs.hero.bestTimeUnavailable;
 
   const localizedCity = language === 'hi' ? city.hindiName : city.name;
   const cityBadgeLabel = city.isGeolocated
@@ -53,8 +60,8 @@ export function HeroHeaderActions({
     aqi: cpcb.aqi,
     bandLabel: language === 'hi' ? cpcb.hindiLabel : cpcb.label,
     headline: language === 'hi' ? cpcb.hindiHeadline : cpcb.healthHeadline,
-    start: bestWindow.startHourLabel,
-    end: bestWindow.endHourLabel,
+    start: bestStart,
+    end: bestEnd,
   });
 
   return (
@@ -113,7 +120,7 @@ export function HeroHeaderActions({
         <div className="flex flex-wrap items-center gap-3 pt-1">
           <SplitButton
             variant="filled"
-            primaryLabel={msgs.hero.bestTimeLabel(bestWindow.startHourLabel, bestWindow.endHourLabel)}
+            primaryLabel={bestWindow ? msgs.hero.bestTimeLabel(bestStart, bestEnd) : msgs.hero.bestTimeUnavailable}
             primaryIcon={<M3Icon name="schedule" filled size={18} />}
             onPrimaryClick={onJumpToWindow}
             secondaryAriaLabel={msgs.hero.askScheduleAria}
@@ -142,12 +149,13 @@ export function HeroHeaderActions({
 
       <div className="hidden sm:block shrink-0 p-1.5 rounded-[28px] m3e-illustration-frame shadow-sm">
         <M3ExpressiveIllustration
-          src="/images/hero-indian-family.jpg"
+          src="/images/hero-indian-family-560.webp"
           alt="Multi-generational Indian family standing together near potted indoor plants"
           width={280}
           height={210}
           className="w-44 h-36 md:w-48 md:h-36"
           roundedClass="rounded-[22px]"
+          priority
         />
       </div>
     </div>

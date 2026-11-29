@@ -1,0 +1,28 @@
+function readPositiveInteger(name: string, fallback: number): number {
+  const parsed = Number(process.env[name]);
+  return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
+}
+
+function readModelCascade(): readonly string[] {
+  const configured = [process.env.GEMINI_MODEL ?? '', ...((process.env.GEMINI_MODEL_CASCADE ?? '').split(','))]
+    .map((model) => model.trim())
+    .filter(Boolean);
+  return Array.from(new Set(configured));
+}
+
+export const SERVER_CONFIG = {
+  telemetryCacheTtlMs: readPositiveInteger('TELEMETRY_CACHE_TTL_MS', 15 * 60 * 1000),
+  geocodeCacheTtlMs: readPositiveInteger('GEOCODE_CACHE_TTL_MS', 15 * 60 * 1000),
+  assistantCacheTtlMs: readPositiveInteger('ASSISTANT_CACHE_TTL_MS', 30 * 60 * 1000),
+  assistantMaxResponseCache: readPositiveInteger('ASSISTANT_MAX_RESPONSE_CACHE', 250),
+  assistantRateWindowMs: readPositiveInteger('ASSISTANT_RATE_WINDOW_MS', 60 * 1000),
+  assistantRateMaxRequests: readPositiveInteger('ASSISTANT_RATE_MAX_REQUESTS', 15),
+  assistantMaxRateTrackedClients: readPositiveInteger('ASSISTANT_MAX_RATE_TRACKED_CLIENTS', 1000),
+  assistantMaxRequestBytes: readPositiveInteger('ASSISTANT_MAX_REQUEST_BYTES', 700_000),
+  assistantMaxDecodedAudioBytes: readPositiveInteger('ASSISTANT_MAX_DECODED_AUDIO_BYTES', 350 * 1024),
+  assistantTimeoutMs: readPositiveInteger('ASSISTANT_TIMEOUT_MS', 12_000),
+  assistantRetryCount: Math.min(readPositiveInteger('ASSISTANT_RETRY_COUNT', 1), 2),
+  assistantRetryCooldownMs: readPositiveInteger('ASSISTANT_RETRY_COOLDOWN_MS', 45 * 1000),
+  assistantAuthCooldownMs: readPositiveInteger('ASSISTANT_AUTH_COOLDOWN_MS', 10 * 60 * 1000),
+  modelCascade: readModelCascade(),
+} as const;

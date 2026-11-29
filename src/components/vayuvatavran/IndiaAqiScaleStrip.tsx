@@ -46,13 +46,13 @@ export function IndiaAqiScaleStrip({
     : null;
 
   return (
-    <div className="pt-4 border-t border-[var(--md-sys-color-outline-variant)]/40 space-y-2.5">
+    <div className="m3e-aqi-scale-container pt-4 border-t border-[var(--md-sys-color-outline-variant)]/40 space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-semibold uppercase tracking-wider text-[var(--md-sys-color-on-surface-variant)]">
         <span>{msgs.scale.title}</span>
         <span className="normal-case font-normal opacity-80">{msgs.scale.hint}</span>
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2">
+      <div className="m3e-aqi-scale-grid">
         {CPCB_BAND_META.map((band) => {
           const isActive = band.band === currentBand;
           const isInspected = band.band === inspectedBand;
@@ -68,7 +68,7 @@ export function IndiaAqiScaleStrip({
                 BAND_SWATCH_STYLES[band.band]
               } ${getBandRingClass(isActive, isInspected)}`}
             >
-              <div className="text-xs leading-tight font-semibold whitespace-nowrap">
+              <div className="min-w-0 text-xs leading-tight font-semibold break-words">
                 {language === 'hi' ? band.hindiLabel : band.label}
               </div>
               <div className="text-[11px] opacity-90">{band.rangeLabel}</div>

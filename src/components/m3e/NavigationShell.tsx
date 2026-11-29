@@ -97,24 +97,23 @@ export function NavigationShell(props: NavigationShellProps): React.ReactElement
           onOpenVideoGuide={onOpenVideoGuide}
         />
 
-        <div className="flex-1 max-w-[1380px] w-full mx-auto px-4 sm:px-7 py-6 pb-28 md:pb-10 flex gap-6 items-start">
-          <main
-            id="main-content"
-            key={activeTab}
-            tabIndex={-1}
-            className="flex-1 min-w-0 space-y-6 m3e-view-enter focus:outline-none"
-          >
-            {children}
-          </main>
-
-          {rightPanel ? (
-            <aside
-              aria-label="Contextual AI Assistant"
-              className="hidden xl:block w-[370px] shrink-0 sticky top-[104px]"
+        <div className="workspace-stage-container flex-1 max-w-[1380px] w-full mx-auto px-4 sm:px-7 py-6 pb-28 md:pb-10">
+          <div className="workspace-stage">
+            <main
+              id="main-content"
+              key={activeTab}
+              tabIndex={-1}
+              className="workspace-main min-w-0 space-y-6 m3e-view-enter focus:outline-none"
             >
-              {rightPanel}
-            </aside>
-          ) : null}
+              {children}
+            </main>
+
+            {rightPanel ? (
+              <aside aria-label="Contextual AI Assistant" className="workspace-assistant">
+                {rightPanel}
+              </aside>
+            ) : null}
+          </div>
         </div>
       </div>
 

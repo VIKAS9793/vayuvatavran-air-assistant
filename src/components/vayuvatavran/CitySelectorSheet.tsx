@@ -69,7 +69,7 @@ export function CitySelectorSheet({
             <div className="m3e-meta font-semibold uppercase tracking-wider text-[var(--md-sys-color-on-surface-variant)]">
               {msgs.sheets.citiesFoundTitle}
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div className="m3e-city-search-grid">
               {searchResults.map((c) => (
                 <button
                   key={c.id}
@@ -101,7 +101,7 @@ export function CitySelectorSheet({
           <div className="m3e-meta font-semibold uppercase tracking-wider text-[var(--md-sys-color-on-surface-variant)]">
             {msgs.sheets.popularCitiesTitle}
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div className="m3e-city-popular-grid">
             {INDIAN_CITY_PRESETS.map((preset) => {
               const selected = activeCity.id === preset.id || activeCity.name === preset.name;
               return (

@@ -105,7 +105,7 @@ async function postAssistantQuery(params: {
   readonly audio?: VoiceAudioPayload;
   readonly profile: HouseholdProfileId;
   readonly language: LanguageCode;
-  readonly assessment: AirQualityAssessment;
+  readonly city: CityLocation;
 }): Promise<AssistantTurn> {
   const res = await fetch('/api/assistant', {
     method: 'POST',
@@ -338,7 +338,7 @@ async function executeAssistantTurn(params: {
       audio: params.audio,
       profile: params.profile,
       language: params.language,
-      assessment: currentAssessment,
+      city: currentAssessment.city,
     });
     params.dispatchAssistant({ type: 'RESPONSE_SUCCESS', turn });
 

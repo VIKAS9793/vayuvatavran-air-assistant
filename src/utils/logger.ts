@@ -1,11 +1,8 @@
-import { redactSecrets } from '@/utils/secretRedaction';
-
 /**
- * Structured server diagnostic logger that scrubs credential patterns before output.
- * Keeps route handlers cleanly decoupled from raw console usage.
+ * Structured server diagnostic logger that records only an error class.
+ * Request bodies and provider messages stay out of server logs by design.
  */
 export function logServerError(scope: string, err: unknown): void {
-  const rawMessage = err instanceof Error ? err.message : String(err);
-  const safeMessage = redactSecrets(rawMessage);
-  console.error(`[${scope}]`, safeMessage);
+  const errorType = err instanceof Error ? err.name : 'UnknownError';
+  console.error(`[${scope}]`, errorType);
 }

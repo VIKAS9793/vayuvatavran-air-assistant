@@ -214,7 +214,7 @@ export function ImpactLedgerView({
           </div>
           <div className="p-1.5 rounded-[28px] m3e-illustration-frame shadow-xs self-center md:self-auto shrink-0">
             <M3ExpressiveIllustration
-              src="/images/routine-checklist-character.jpg"
+              src="/images/routine-checklist-character-320.webp"
               alt="Smiling Indian character checking off clean-air daily habits on a calendar"
               width={240}
               height={240}
@@ -233,19 +233,21 @@ export function ImpactLedgerView({
         language={language}
       />
 
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        <RoutineChecklistCard
+      <div className="m3e-habits-grid-container">
+        <div className="m3e-habits-grid">
+          <RoutineChecklistCard
           heading={msgs.impact.checklistHeading}
           items={getRoutineChecklistItems(assessment, language)}
           completedIds={completedHackIds}
           onToggle={onToggleHack}
         />
-        <CommuteStepperCard
+          <CommuteStepperCard
           language={language}
           sharedCommuteTrips={sharedCommuteTrips}
           assumptions={impact.assumptions}
           onChangeCommuteTrips={onChangeCommuteTrips}
-        />
+          />
+        </div>
       </div>
     </div>
   );

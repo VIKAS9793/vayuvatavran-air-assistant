@@ -27,7 +27,7 @@ export function HouseholdImpactSummary({
   const msgs = getMessages(language);
 
   return (
-    <div className="lg:col-span-4 flex flex-col gap-4">
+    <div className="m3e-today-summary flex flex-col gap-4">
       <TonalCard tone="surface" className="flex-1 flex flex-col justify-between gap-4 !p-6">
         <div className="space-y-3">
           <div className="inline-flex items-center gap-2 text-sm font-bold text-[var(--md-sys-color-primary)]">

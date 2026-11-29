@@ -1,4 +1,6 @@
 import type { M3ShapeName } from '@/design/shapes';
+import type { DataProvenance } from '@/types/dataProvenance';
+import type { GuidanceLevel } from '@/utils/recommendationSafety';
 
 export type CpcbBand =
   | 'good'
@@ -49,12 +51,12 @@ export interface CityLocation {
 }
 
 export interface PollutantReadings {
-  readonly pm25: number;
-  readonly pm10: number;
-  readonly no2: number;
-  readonly so2: number;
-  readonly coMgM3: number;
-  readonly o3: number;
+  readonly pm25: number | null;
+  readonly pm10: number | null;
+  readonly no2: number | null;
+  readonly so2: number | null;
+  readonly coMgM3: number | null;
+  readonly o3: number | null;
 }
 
 export interface CpcbSubIndexResult {
@@ -83,11 +85,11 @@ export interface CpcbAqiResult {
 export interface HourlyAirSlot {
   readonly isoTime: string;
   readonly hourLabel: string;
-  readonly aqi: number;
-  readonly pm25: number;
-  readonly band: CpcbBand;
-  readonly windSpeedKmh: number;
-  readonly temperatureC: number;
+  readonly aqi: number | null;
+  readonly pm25: number | null;
+  readonly band: CpcbBand | null;
+  readonly windSpeedKmh: number | null;
+  readonly temperatureC: number | null;
 }
 
 export interface CleanAirWindow {
@@ -102,10 +104,10 @@ export interface CleanAirWindow {
 }
 
 export interface WeatherSnapshot {
-  readonly temperatureC: number;
-  readonly humidityPct: number;
-  readonly windSpeedKmh: number;
-  readonly inversionRisk: 'low' | 'moderate' | 'high';
+  readonly temperatureC: number | null;
+  readonly humidityPct: number | null;
+  readonly windSpeedKmh: number | null;
+  readonly inversionRisk: 'low' | 'moderate' | 'high' | 'unknown';
 }
 
 export interface AirQualityAssessment {
@@ -114,11 +116,12 @@ export interface AirQualityAssessment {
   readonly updatedAtLabel: string;
   readonly dataSourceLabel: string;
   readonly isCachedFallback: boolean;
+  readonly provenance?: DataProvenance;
   readonly cpcb: CpcbAqiResult;
   readonly pollutants: PollutantReadings;
   readonly weather: WeatherSnapshot;
   readonly hourly24h: readonly HourlyAirSlot[];
-  readonly bestWindow: CleanAirWindow;
+  readonly bestWindow: CleanAirWindow | null;
 }
 
 export interface ActionTriageItem {
@@ -137,6 +140,7 @@ export interface ImpactMathEstimate {
   readonly inhaledPm25SavedUg: number;
   readonly exposureReductionPct: number;
   readonly commuteCo2SavedKg: number;
+  readonly hasReliableInputs: boolean;
   readonly assumptions: readonly string[];
 }
 
@@ -178,6 +182,8 @@ export interface AssistantStructuredResponse {
   readonly quickActions: readonly string[];
   readonly whyThisMatters: string;
   readonly estimatedImpact: string;
+  readonly guidanceLevel?: GuidanceLevel;
+  readonly safetyValidated?: boolean;
   readonly modelUsed: string;
   readonly mode: 'gemini' | 'deterministic_fallback';
 }

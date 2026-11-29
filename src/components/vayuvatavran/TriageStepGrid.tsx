@@ -36,10 +36,10 @@ export function TriageStepGrid({
   const tts = useSpeechReader();
 
   return (
-    <div className="lg:col-span-8 space-y-4">
+    <div className="m3e-triage-column space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2 px-1">
         <h2 className="m3e-section-heading">{msgs.today.stepsTitle}</h2>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-2">
           {tts.supported ? (
             <SpeechToggleButton
               active={tts.activeId === 'today-steps'}
@@ -71,7 +71,7 @@ export function TriageStepGrid({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="m3e-triage-grid">
         {triage.map((item) => {
           const title = language === 'hi' ? item.hindiTitle : item.title;
           const summary = language === 'hi' ? item.hindiSummary : item.summary;
@@ -81,21 +81,21 @@ export function TriageStepGrid({
             <TonalCard
               key={item.id}
               tone={item.tone}
-              className="flex flex-col justify-between gap-4 !p-5"
+              className="flex min-w-0 flex-col justify-between gap-4 !p-5"
             >
-              <div className="space-y-3">
-                <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0 space-y-3">
+                <div className="flex min-w-0 items-center justify-between gap-2">
                   <span className="w-11 h-11 rounded-2xl bg-[var(--md-sys-color-surface-container-lowest)]/85 text-[var(--md-sys-color-on-surface)] flex items-center justify-center">
                     <M3Icon name={TRIAGE_ICON_MAP[item.category]} filled size={24} />
                   </span>
-                  <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[var(--md-sys-color-surface-container-lowest)]/85 text-[var(--md-sys-color-on-surface)]">
+                  <span className="max-w-full text-[11px] font-bold px-2.5 py-1 rounded-full bg-[var(--md-sys-color-surface-container-lowest)]/85 text-[var(--md-sys-color-on-surface)] break-words">
                     {badge}
                   </span>
                 </div>
 
                 {item.category === 'commute' ? (
                   <M3ExpressiveIllustration
-                    src="/images/commute-metro-walk.jpg"
+                    src="/images/commute-metro-walk-520.webp"
                     alt="Masked Indian commuter walking toward an elevated Metro train away from road traffic"
                     width={260}
                     height={140}
@@ -104,8 +104,8 @@ export function TriageStepGrid({
                   />
                 ) : null}
 
-                <h3 className="m3e-card-heading leading-snug">{title}</h3>
-                <p className="m3e-supporting opacity-85">{summary}</p>
+                <h3 className="m3e-card-heading leading-snug break-words">{title}</h3>
+                <p className="m3e-supporting break-words opacity-85">{summary}</p>
               </div>
 
               <button

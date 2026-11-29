@@ -30,8 +30,9 @@ export function ImpactStatCards({
       : msgs.impact.lessDustLabel(impact.inhaledPm25SavedUg * multiplier);
 
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-      <TonalCard tone="secondary" className="!p-6 space-y-1.5">
+    <div className="m3e-impact-grid-container">
+      <div className="m3e-impact-grid">
+        <TonalCard tone="secondary" className="min-w-0 !p-6 space-y-1.5">
         <div className="text-xs font-bold uppercase tracking-wider opacity-80">
           {msgs.impact.cleanerAirLabel}
         </div>
@@ -39,9 +40,9 @@ export function ImpactStatCards({
           {impact.exposureReductionPct > 0 ? `-${impact.exposureReductionPct}%` : '0%'}
         </div>
         <p className="m3e-supporting opacity-85">{dustSavedLabel}</p>
-      </TonalCard>
+        </TonalCard>
 
-      <TonalCard tone="primary" className="!p-6 space-y-1.5">
+        <TonalCard tone="primary" className="min-w-0 !p-6 space-y-1.5">
         <div className="text-xs font-bold uppercase tracking-wider opacity-80">
           {msgs.impact.pollutionAvoidedLabel}
         </div>
@@ -49,15 +50,16 @@ export function ImpactStatCards({
         <p className="m3e-supporting opacity-85">
           {sharedCommuteTrips * multiplier} {msgs.impact.ridesCountSuffix}
         </p>
-      </TonalCard>
+        </TonalCard>
 
-      <TonalCard tone="tertiary" className="!p-6 space-y-1.5">
+        <TonalCard tone="tertiary" className="min-w-0 !p-6 space-y-1.5">
         <div className="text-xs font-bold uppercase tracking-wider opacity-80">
           {msgs.impact.habitsPracticedLabel}
         </div>
         <div className="m3e-display">{completedCount}</div>
         <p className="m3e-supporting opacity-85">{msgs.impact.stepsTickedLabel}</p>
-      </TonalCard>
+        </TonalCard>
+      </div>
     </div>
   );
 }

@@ -84,7 +84,7 @@ export function getQuickFamilyPrompts(language: LanguageCode, variant: 'home' | 
 
 interface LocalizedTipTemplate {
   readonly id: string;
-  readonly badge: (pct: number) => string;
+  readonly badge: (pct: number | null) => string;
   readonly iconName: string;
   readonly en: { readonly title: string; readonly subtitle: string; readonly details: string };
   readonly hi: { readonly title: string; readonly subtitle: string; readonly details: string };
@@ -94,7 +94,7 @@ function buildTipTemplates(start: string, end: string): readonly LocalizedTipTem
   return [
     {
       id: 'hack-ventilation',
-      badge: (pct) => `${pct}% fresher air`,
+      badge: (pct) => (pct === null ? 'Forecast unavailable' : `${pct}% fresher air estimate`),
       iconName: 'air',
       en: {
         title: `Air out rooms strictly during ${start}-${end}`,
@@ -187,7 +187,10 @@ export function getIndoorDefenseTips(
   assessment: AirQualityAssessment,
   language: LanguageCode
 ): readonly IndoorDefenseTip[] {
-  const { startHourLabel, endHourLabel, exposureReductionPct } = assessment.bestWindow;
+  const usableWindow = assessment.provenance?.freshness === 'fresh' ? assessment.bestWindow : null;
+  const startHourLabel = usableWindow?.startHourLabel ?? 'a reliable window';
+  const endHourLabel = usableWindow?.endHourLabel ?? 'is available';
+  const exposureReductionPct = usableWindow?.exposureReductionPct ?? null;
   return buildTipTemplates(startHourLabel, endHourLabel).map((tpl) => ({
     id: tpl.id,
     badge: tpl.badge(exposureReductionPct),
@@ -204,12 +207,20 @@ export function getRoutineChecklistItems(
   language: LanguageCode
 ): readonly RoutineChecklistItem[] {
   const isHi = language === 'hi';
+  const usableWindow = assessment.provenance?.freshness === 'fresh' ? assessment.bestWindow : null;
+  let ventilationLabel = 'Opened rooms only during a reliable cleaner-air window';
+  if (isHi) {
+    ventilationLabel = 'विश्वसनीय साफ समय मिलने पर ही खिड़कियां खोलीं';
+    if (usableWindow) {
+      ventilationLabel = `केवल साफ समय (${usableWindow.startHourLabel}-${usableWindow.endHourLabel}) में खिड़कियां खोलीं`;
+    }
+  } else if (usableWindow) {
+    ventilationLabel = `Aired rooms during ${usableWindow.startHourLabel}-${usableWindow.endHourLabel} only`;
+  }
   return [
     {
       id: 'hack-ventilation',
-      label: isHi
-        ? `केवल साफ समय (${assessment.bestWindow.startHourLabel}-${assessment.bestWindow.endHourLabel}) में खिड़कियां खोलीं`
-        : `Aired rooms during ${assessment.bestWindow.startHourLabel}-${assessment.bestWindow.endHourLabel} only`,
+      label: ventilationLabel,
     },
     {
       id: 'hack-damp-mop',

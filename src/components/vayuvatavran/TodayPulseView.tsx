@@ -94,7 +94,10 @@ export function TodayPulseView({
         language={language}
         onOpenWhySheet={onOpenWhySheet}
         onOpenVoiceSheet={onOpenVoiceSheet}
-        onJumpToWindow={() => windowRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
+        onJumpToWindow={() => {
+          const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+          windowRef.current?.scrollIntoView({ behavior: prefersReducedMotion ? 'auto' : 'smooth', block: 'start' });
+        }}
         onOpenCompanion={onOpenCompanion}
         onCopyAdvisory={onCopyAdvisory}
         whatsAppHref={whatsAppHref}
@@ -124,7 +127,7 @@ export function TodayPulseView({
       ) : null}
 
       {assessment && impact ? (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+        <div className="m3e-today-layout">
           <TriageStepGrid
             triage={triage}
             language={language}

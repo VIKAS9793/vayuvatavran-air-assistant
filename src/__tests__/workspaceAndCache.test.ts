@@ -18,7 +18,7 @@ import {
   assistantReducer,
   workspaceReducer,
 } from '@/machines/appStateMachine';
-import { getMessages } from '@/i18n/messages';
+import { getMessages, loadMessages } from '@/i18n/messages';
 import { computeHourlyChartGeometry } from '@/utils/chartGeometry';
 import { getSegmentShapeClass } from '@/components/m3e/ButtonGroup';
 import { calculateCpcbAqi } from '@/utils/cpcbAqi';
@@ -101,12 +101,13 @@ describe('Bounded Cache, Clean-Air Window, Guidance Content & FSM Transitions', 
   it('prefers cleanest daytime waking hours in computeBestCleanAirWindow and rejects empty feeds', () => {
     const slots = buildHourlySlots();
     const win = computeBestCleanAirWindow(slots);
+    if (!win) throw new Error('Expected a valid clean-air window for complete test data.');
 
     expect(win.startHourLabel).toBe('1 PM');
     expect(win.endHourLabel).toBe('4 PM');
     expect(win.exposureReductionPct).toBeGreaterThanOrEqual(40);
     expect(win.exposureReductionPct).toBeLessThanOrEqual(68);
-    expect(() => computeBestCleanAirWindow([])).toThrow();
+    expect(computeBestCleanAirWindow([])).toBeNull();
   });
 
   it('maps regional Indian cities and states accurately with precedence rules', () => {
@@ -180,8 +181,9 @@ describe('Bounded Cache, Clean-Air Window, Guidance Content & FSM Transitions', 
     expect(cleared).toEqual(INITIAL_ASSISTANT_STATE);
   });
 
-  it('provides complete en/hi message dictionaries without em dashes', () => {
+  it('provides complete en/hi message dictionaries without em dashes', async () => {
     const en = getMessages('en');
+    await loadMessages('hi');
     const hi = getMessages('hi');
     expect(Object.keys(en)).toEqual(Object.keys(hi));
     expect(en.nav.skipToContent).toBeTruthy();

@@ -72,7 +72,6 @@ function CompanionFeed({
       className={`flex-1 overflow-y-auto space-y-4 pr-1 ${
         compact ? 'max-h-[44vh]' : 'max-h-[520px]'
       }`}
-      aria-live="polite"
     >
       {showEmpty ? (
         <div className="rounded-[24px] bg-[var(--md-sys-color-surface-container-low)] p-5 space-y-3">

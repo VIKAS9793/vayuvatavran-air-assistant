@@ -10,6 +10,7 @@ interface M3ExpressiveIllustrationProps {
   readonly height?: number;
   readonly className?: string;
   readonly roundedClass?: string;
+  readonly priority?: boolean;
 }
 
 /**
@@ -23,6 +24,7 @@ export function M3ExpressiveIllustration({
   height = 360,
   className = '',
   roundedClass = 'rounded-[28px]',
+  priority = false,
 }: M3ExpressiveIllustrationProps): React.ReactElement {
   return (
     <div
@@ -33,6 +35,9 @@ export function M3ExpressiveIllustration({
         alt={alt}
         width={width}
         height={height}
+        priority={priority}
+        loading={priority ? 'eager' : 'lazy'}
+        sizes="(max-width: 768px) 100vw, 560px"
         className="w-full h-full object-cover transition-all duration-300 [mask-image:radial-gradient(ellipse_92%_90%_at_50%_50%,black_66%,transparent_100%)] dark:brightness-90 dark:contrast-105"
       />
     </div>
