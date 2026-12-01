@@ -85,7 +85,7 @@ Severe winter smog and chilly morning/evening trapped haze across Indian cities 
 ## 6. Setup & Local Run Instructions
 
 ### Prerequisites
-* Node.js `>= 20.x`
+* Node.js `>= 22.x` (Node 24 LTS recommended)
 * Optional: A Google AI Studio key (`GEMINI_API_KEY`) for live Gemini answers, plus optional `WAQI_TOKEN` and `NEXT_PUBLIC_INTRO_VIDEO_ID` (defaults to the project 15s explainer video).
 
 ### Installation & Configuration
