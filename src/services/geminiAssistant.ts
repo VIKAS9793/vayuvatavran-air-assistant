@@ -400,20 +400,20 @@ const GEMINI_RESPONSE_SCHEMA = {
     answer: {
       type: Type.STRING,
       description:
-        'Warm, plain-language answer in 2-3 short spoken-friendly sentences with no technical jargon or em dashes.',
+        'Warm, plain-language answer formatted for Indian families in 2-3 short readable sentences, simple everyday words, and zero em dashes or en dashes.',
     },
     quickActions: {
       type: Type.ARRAY,
       items: { type: Type.STRING },
-      description: 'Exactly 3 simple everyday family steps in the matching language.',
+      description: 'Exactly 3 crisp, actionable everyday family steps suitable for reading aloud or sharing in plain language.',
     },
     whyThisMatters: {
       type: Type.STRING,
-      description: 'Simple 1-sentence reason explaining why this helps today.',
+      description: 'Simple 1-sentence reason explaining why this helps today without technical jargon or dashes.',
     },
     estimatedImpact: {
       type: Type.STRING,
-      description: 'Clear practical benefit based on the cleaner breeze window or commute swap.',
+      description: 'Honest practical benefit based only on cleaner hours or habit choices, with zero fabricated claims.',
     },
     guidanceLevel: {
       type: Type.STRING,
@@ -500,7 +500,7 @@ export function parseGeminiReplyPayload(
   const parsed = geminiReplySchema.safeParse(rawJson);
   if (!parsed.success) return null;
 
-  const cleanDash = (s: string) => s.replace(/\u2014/g, ', ');
+  const cleanDash = (s: string) => s.replace(/\u2014/g, ', ').replace(/\u2013/g, '-');
   const candidate: AssistantStructuredResponse = {
     transcript: parsed.data.transcript ? cleanDash(parsed.data.transcript.trim()) : undefined,
     detectedLanguageCode: normalizeSpeechLocale(parsed.data.detectedLanguageCode, ctx.language),

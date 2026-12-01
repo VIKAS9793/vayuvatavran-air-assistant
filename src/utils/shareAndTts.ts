@@ -9,7 +9,7 @@ import type {
 import { buildPersonalizedTriage } from '@/utils/impactMath';
 
 function stripEmDashes(input: string): string {
-  return input.replace(/\u2014/g, ', ');
+  return input.replace(/\u2014/g, ', ').replace(/\u2013/g, '-');
 }
 
 function getImpactPeriodLabel(period: 'today' | 'week', language: LanguageCode): string {
@@ -17,6 +17,64 @@ function getImpactPeriodLabel(period: 'today' | 'week', language: LanguageCode):
     return language === 'hi' ? 'इस सप्ताह' : 'This week';
   }
   return language === 'hi' ? 'आज' : 'Today';
+}
+
+function getAdvisorySourceSummary(
+  assessment: AirQualityAssessment,
+  language: LanguageCode
+): string {
+  const { provenance, city } = assessment;
+  const isHi = language === 'hi';
+  if (provenance?.freshness !== 'fresh') {
+    return isHi
+      ? 'पुरानी कैश जानकारी (योजना से पहले ताजा जांच करें)'
+      : 'Older cached reading (refresh before outdoor plans)';
+  }
+  if (provenance.isMeasured) {
+    const station = provenance.stationName ?? (isHi ? city.hindiName : city.name);
+    return isHi ? `स्थानीय स्टेशन माप (${station})` : `Local station reading (${station})`;
+  }
+  return isHi
+    ? 'क्षेत्रीय वायु अनुमान (भौतिक सेंसर माप नहीं)'
+    : 'Regional atmospheric estimate (not a local sensor)';
+}
+
+function formatNumberedSteps(steps: readonly string[]): string {
+  return steps
+    .map((step, index) => `${index + 1}. ${stripEmDashes(step.trim())}`)
+    .join('\n');
+}
+
+function formatPm25ShareLabel(pm25: number | null, isHi: boolean): string {
+  if (pm25 === null) return isHi ? 'उपलब्ध नहीं' : 'Unavailable';
+  return `${pm25} ug/m3`;
+}
+
+function formatCleanestHoursLabel(
+  bestWindow: AirQualityAssessment['bestWindow'],
+  isHi: boolean
+): string {
+  if (!bestWindow) {
+    return isHi ? 'अभी विश्वसनीय समय उपलब्ध नहीं' : 'Reliable hours unavailable';
+  }
+  return isHi
+    ? `${bestWindow.startHourLabel} से ${bestWindow.endHourLabel}`
+    : `${bestWindow.startHourLabel} to ${bestWindow.endHourLabel}`;
+}
+
+function formatExposureShareLine(
+  protectionPct: number,
+  dustSavedUg: number,
+  isHi: boolean
+): string {
+  if (protectionPct > 0) {
+    return isHi
+      ? `1. धूल संपर्क कमी अनुमान: ~${protectionPct}% (~${dustSavedUg} ug कम सांस अनुमान)`
+      : `1. Modelled dust exposure change: ~${protectionPct}% (~${dustSavedUg} ug less inhaled estimate)`;
+  }
+  return isHi
+    ? '1. धूल संपर्क अनुमान: अभी कोई कदम लॉग नहीं हुआ'
+    : '1. Modelled dust exposure change: Check habits and fresh data to estimate';
 }
 
 export function buildFamilyAdvisoryText(
@@ -28,15 +86,38 @@ export function buildFamilyAdvisoryText(
   const bestWindow = assessment.provenance?.freshness === 'fresh' ? assessment.bestWindow : null;
   const triage = buildPersonalizedTriage(assessment, profile);
   const isHi = language === 'hi';
+  const windowText = formatCleanestHoursLabel(bestWindow, isHi);
+  const pm25Text = formatPm25ShareLabel(pollutants.pm25, isHi);
+  const sourceText = getAdvisorySourceSummary(assessment, language);
+  const stepsBlock = formatNumberedSteps(
+    triage.map((item) => (isHi ? item.hindiTitle : item.title))
+  );
 
-  let windowText = 'Reliable window unavailable';
-  if (isHi) windowText = 'विश्वसनीय समय उपलब्ध नहीं';
-  if (bestWindow) windowText = `${bestWindow.startHourLabel}-${bestWindow.endHourLabel}`;
-  let pm25Text = isHi ? 'उपलब्ध नहीं' : 'Unavailable';
-  if (pollutants.pm25 !== null) pm25Text = `${pollutants.pm25} µg/m³`;
   const raw = isHi
-    ? `*VayuVatavran परिवार सलाह (${city.hindiName})*\nवायु स्तर: ${cpcb.aqi} (${cpcb.hindiLabel}) · बारीक धूल: ${pm25Text}\nसाफ हवा का समय: ${windowText}\n\n• ${triage.map((t) => t.hindiTitle).join('\n• ')}\n\n${cpcb.hindiHeadline}`
-    : `*VayuVatavran Family Advisory (${city.name})*\nAir Quality Score: ${cpcb.aqi} (${cpcb.label}) · Fine Dust: ${pm25Text}\nCleanest Hours: ${windowText}\n\n• ${triage.map((t) => t.title).join('\n• ')}\n\n${cpcb.healthHeadline}`;
+    ? [
+        `*वायु-वातावरण परिवार सलाह - ${city.hindiName}*`,
+        `वायु स्तर: ${cpcb.aqi} (${cpcb.hindiLabel}) | बारीक धूल: ${pm25Text}`,
+        `सबसे साफ समय: ${windowText}`,
+        `स्रोत: ${sourceText}`,
+        '',
+        'आज के आसान कदम:',
+        stepsBlock,
+        '',
+        cpcb.hindiHeadline,
+        'नोट: यह रोज़मर्रा की सुरक्षा सलाह है, डॉक्टर का विकल्प नहीं।',
+      ].join('\n')
+    : [
+        `*VayuVatavran Family Air Check - ${city.name}*`,
+        `Air Quality: ${cpcb.aqi} (${cpcb.label}) | Fine dust (PM2.5): ${pm25Text}`,
+        `Cleaner outdoor hours: ${windowText}`,
+        `Source: ${sourceText}`,
+        '',
+        'What to do today:',
+        stepsBlock,
+        '',
+        cpcb.healthHeadline,
+        'Note: Everyday guidance only, not a substitute for a doctor.',
+      ].join('\n');
 
   return stripEmDashes(raw);
 }
@@ -48,9 +129,35 @@ export function buildAiReplyShareText(
   language: LanguageCode
 ): string {
   const isHi = language === 'hi';
+  const stepsBlock = formatNumberedSteps(response.quickActions);
+
   const raw = isHi
-    ? `*VayuVatavran (${cityName})*\nसवाल: ${question}\n\n${response.answer}\n\n• ${response.quickActions.join('\n• ')}\n\nअसर: ${response.estimatedImpact}`
-    : `*VayuVatavran (${cityName})*\nQuestion: ${question}\n\n${response.answer}\n\n• ${response.quickActions.join('\n• ')}\n\nImpact: ${response.estimatedImpact}`;
+    ? [
+        `*वायु-वातावरण सुझाव - ${cityName}*`,
+        `सवाल: ${question.trim()}`,
+        '',
+        response.answer.trim(),
+        '',
+        'आसान कदम:',
+        stepsBlock,
+        '',
+        `क्यों मदद मिलती है: ${response.whyThisMatters.trim()}`,
+        `अनुमानित लाभ: ${response.estimatedImpact.trim()}`,
+        'नोट: यह सामान्य परिवार सलाह है, डॉक्टर का विकल्प नहीं।',
+      ].join('\n')
+    : [
+        `*VayuVatavran Air Tip - ${cityName}*`,
+        `Question: ${question.trim()}`,
+        '',
+        response.answer.trim(),
+        '',
+        'Simple steps:',
+        stepsBlock,
+        '',
+        `Why it helps: ${response.whyThisMatters.trim()}`,
+        `Benefit: ${response.estimatedImpact.trim()}`,
+        'Note: Everyday family guidance only, not medical advice.',
+      ].join('\n');
 
   return stripEmDashes(raw);
 }
@@ -67,10 +174,23 @@ export function buildImpactShareText(params: {
 }): string {
   const isHi = params.language === 'hi';
   const periodLabel = getImpactPeriodLabel(params.period, params.language);
+  const exposureLine = formatExposureShareLine(params.protectionPct, params.dustSavedUg, isHi);
 
   const raw = isHi
-    ? `*मेरी VayuVatavran साफ-हवा प्रगति (${params.cityName}, ${periodLabel})*\n• साफ हवा सुरक्षा: ${params.protectionPct}%\n• पूरे किए गए घरेलू कदम: ${params.completedCount}\n• मेट्रो / साझा यात्राएं: ${params.sharedRides} (~${params.co2SavedKg.toFixed(1)} kg वाहन धुआं बचाया)`
-    : `*My VayuVatavran Clean-Air Habits (${params.cityName}, ${periodLabel})*\n• Cleaner air protection: ${params.protectionPct}%\n• Home air habits practiced: ${params.completedCount}\n• Metro or shared rides: ${params.sharedRides} (~${params.co2SavedKg.toFixed(1)} kg vehicle pollution avoided)`;
+    ? [
+        `*मेरी वायु-वातावरण साफ-हवा आदतें - ${params.cityName} (${periodLabel})*`,
+        exposureLine,
+        `2. पूरे किए गए घरेलू कदम: ${params.completedCount}`,
+        `3. मेट्रो / साझा यात्राएं: ${params.sharedRides} (~${params.co2SavedKg.toFixed(1)} kg वाहन उत्सर्जन बचत अनुमान)`,
+        'नोट: यह घरेलू आदतों और शहर के वायु अनुमान पर आधारित है।',
+      ].join('\n')
+    : [
+        `*My VayuVatavran Clean-Air Habits - ${params.cityName} (${periodLabel})*`,
+        exposureLine,
+        `2. Home air steps done: ${params.completedCount}`,
+        `3. Metro or shared rides: ${params.sharedRides} (~${params.co2SavedKg.toFixed(1)} kg vehicle pollution avoided)`,
+        'Note: Modelled estimate based on logged family habits and local air data.',
+      ].join('\n');
 
   return stripEmDashes(raw);
 }

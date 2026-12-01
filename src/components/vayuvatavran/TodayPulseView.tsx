@@ -150,7 +150,7 @@ export function TodayPulseView({
         </div>
       ) : null}
 
-      <TonalCard tone="surface-low" className="!p-5 sm:!p-6 space-y-3">
+      <TonalCard tone="surface-low" className="m3e-inline-ask-card !p-5 sm:!p-6 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 font-semibold">
             <M3Icon name="auto_awesome" filled size={20} className="text-[var(--md-sys-color-primary)]" />

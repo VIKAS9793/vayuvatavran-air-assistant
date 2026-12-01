@@ -37,7 +37,9 @@ export function AssistantTurnCard({
   const msgs = getMessages(language);
   const modeLabel =
     turn.response.mode === 'gemini' ? msgs.companion.geminiBadge : msgs.companion.localBadge;
-  const copyBody = `${turn.response.answer}\n\n• ${turn.response.quickActions.join('\n• ')}`;
+  const copyBody = `${turn.response.answer}\n\n${turn.response.quickActions.map((a, idx) => `${idx + 1}. ${a}`).join('\n')}`
+    .replace(/\u2014/g, ', ')
+    .replace(/\u2013/g, '-');
   const shareUrl = buildWhatsAppShareUrl(
     buildAiReplyShareText(turn.question, turn.response, cityName, language)
   );

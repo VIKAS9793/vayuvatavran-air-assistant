@@ -6,6 +6,7 @@
 @layer base {
   html,
   body {
+    overflow-x: clip;
     background-color: var(--md-sys-color-background);
     color: var(--md-sys-color-on-background);
     font-family: var(--font-flex), var(--font-display), system-ui, sans-serif;
@@ -45,19 +46,25 @@
   }
 
   .workspace-assistant {
+    display: none;
     width: 100%;
     min-width: 0;
   }
 
-  @container workspace-stage (min-width: 1220px) {
+  @container workspace-stage (min-width: 1080px) {
     .workspace-stage {
-      grid-template-columns: minmax(0, 1fr) minmax(320px, 370px);
+      grid-template-columns: minmax(0, 1fr) minmax(300px, 360px);
     }
 
     .workspace-assistant {
+      display: block;
       position: sticky;
       top: 104px;
-      width: 370px;
+      width: 360px;
+    }
+
+    .m3e-inline-ask-card {
+      display: none;
     }
   }
 
@@ -109,18 +116,18 @@
   }
 
   .m3e-aqi-scale-grid {
-    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 120px), 1fr));
     gap: var(--space-2);
   }
 
   .m3e-pollutant-grid {
-    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
     gap: var(--space-3);
   }
 
   .m3e-city-search-grid,
   .m3e-city-popular-grid {
-    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
     gap: var(--space-2);
   }
 

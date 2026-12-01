@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { INDIAN_CITY_PRESETS } from '@/data/indianCities';
 import type { CityLocation } from '@/types/airQuality';
 
 export interface CitySearchState {
@@ -10,12 +11,23 @@ export interface CitySearchState {
   readonly visibleSearchResults: readonly CityLocation[];
 }
 
+function matchLocalPresets(trimmedQuery: string): readonly CityLocation[] {
+  const lower = trimmedQuery.toLowerCase();
+  return INDIAN_CITY_PRESETS.filter(
+    (c) =>
+      c.name.toLowerCase().includes(lower) ||
+      c.hindiName.toLowerCase().includes(lower) ||
+      c.state.toLowerCase().includes(lower)
+  );
+}
+
 /**
- * Debounced India city autocomplete search hook backed by `/api/air-quality?q=`.
+ * Debounced India city autocomplete search hook combining instant local preset matching
+ * with remote `/api/air-quality?q=` Open-Meteo IN results.
  */
 export function useCitySearch(): CitySearchState {
   const [cityQuery, setCityQuery] = useState('');
-  const [citySearchResults, setCitySearchResults] = useState<readonly CityLocation[]>([]);
+  const [remoteResults, setRemoteResults] = useState<readonly CityLocation[]>([]);
   const [searchingCities, setSearchingCities] = useState(false);
 
   useEffect(() => {
@@ -33,11 +45,11 @@ export function useCitySearch(): CitySearchState {
         });
         if (res.ok) {
           const json = (await res.json()) as { results?: CityLocation[] };
-          setCitySearchResults(json.results ?? []);
+          setRemoteResults(json.results ?? []);
         }
       } catch (err) {
         if (!(err instanceof DOMException && err.name === 'AbortError')) {
-          setCitySearchResults([]);
+          setRemoteResults([]);
         }
       } finally {
         if (!controller.signal.aborted) {
@@ -52,10 +64,21 @@ export function useCitySearch(): CitySearchState {
     };
   }, [cityQuery]);
 
+  const visibleSearchResults = useMemo(() => {
+    const trimmed = cityQuery.trim();
+    if (trimmed.length < 2) return [];
+    const localMatches = matchLocalPresets(trimmed);
+    const seen = new Set(localMatches.map((c) => `${c.name.toLowerCase()}|${c.state.toLowerCase()}`));
+    const dedupedRemote = remoteResults.filter(
+      (c) => !seen.has(`${c.name.toLowerCase()}|${c.state.toLowerCase()}`)
+    );
+    return [...localMatches, ...dedupedRemote].slice(0, 6);
+  }, [cityQuery, remoteResults]);
+
   return {
     cityQuery,
     setCityQuery,
     searchingCities,
-    visibleSearchResults: cityQuery.trim().length >= 2 ? citySearchResults : [],
+    visibleSearchResults,
   };
 }

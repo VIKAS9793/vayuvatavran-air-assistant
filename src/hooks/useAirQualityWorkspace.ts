@@ -396,7 +396,7 @@ async function executeAssistantTurn(params: {
   if (
     !params.stayOnCurrentView &&
     typeof window !== 'undefined' &&
-    window.innerWidth < 1280
+    window.innerWidth < 1172
   ) {
     params.onSelectTab('companion');
   }

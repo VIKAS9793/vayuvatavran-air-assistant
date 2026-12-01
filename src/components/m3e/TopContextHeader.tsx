@@ -129,15 +129,25 @@ export function TopContextHeader({
 
   return (
     <header className="sticky top-0 z-30 bg-[var(--md-sys-color-background)]/92 backdrop-blur-md border-b border-[var(--md-sys-color-outline-variant)]/30 px-4 sm:px-7 py-2.5 space-y-2">
-      <div className="max-w-[1360px] mx-auto flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0 flex-wrap">
-          <div className="flex items-center gap-1.5 md:hidden">
+      <div className="max-w-[1360px] mx-auto flex flex-wrap items-center justify-between gap-2">
+        <div className="flex w-full md:hidden items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
             <MorphingShape shape={activeShape} size={32} fill="var(--aqi-accent)">
               <M3Icon name="air" filled size={15} className="text-[var(--aqi-on-accent)]" />
             </MorphingShape>
-            <span className="font-bold text-sm">VayuVatavran</span>
+            <span className="font-bold text-sm truncate">VayuVatavran</span>
           </div>
+          <MobileHeaderUtilities
+            introVideoId={introVideoId}
+            onOpenVideoGuide={onOpenVideoGuide}
+            onToggleLanguage={onToggleLanguage}
+            onToggleTheme={onToggleTheme}
+            theme={theme}
+            msgs={msgs}
+          />
+        </div>
 
+        <div className="flex items-center gap-2 min-w-0 flex-wrap w-full md:w-auto">
           <button
             type="button"
             onClick={onOpenCitySheet}
@@ -164,9 +174,20 @@ export function TopContextHeader({
             <M3Icon name="my_location" filled size={15} />
             <span>{isLocating ? msgs.nav.findingGpsBtn : msgs.nav.useGpsBtn}</span>
           </button>
+
+          <button
+            type="button"
+            onClick={onRefreshTelemetry}
+            aria-label={msgs.dataStatus.refreshBtn}
+            title={`${statusMeta.label} · ${sourceLabel} · ${updatedAtLabel}`}
+            className="m3e-pressable md:hidden ml-auto min-w-0 max-w-full min-h-[40px] flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--md-sys-color-surface-container-low)] hover:bg-[var(--md-sys-color-surface-container-high)] text-xs text-[var(--md-sys-color-on-surface-variant)] cursor-pointer"
+          >
+            <M3Icon name={statusMeta.icon} filled size={15} className={`${statusMeta.toneClass} shrink-0`} />
+            <span className="font-semibold truncate">{statusMeta.label}</span>
+          </button>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="hidden md:flex items-center gap-2 shrink-0">
           <button
             type="button"
             onClick={onRefreshTelemetry}
@@ -175,24 +196,12 @@ export function TopContextHeader({
             className="m3e-pressable min-w-0 max-w-full min-h-[40px] flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--md-sys-color-surface-container-low)] hover:bg-[var(--md-sys-color-surface-container-high)] text-xs text-[var(--md-sys-color-on-surface-variant)] cursor-pointer"
           >
             <M3Icon name={statusMeta.icon} filled size={15} className={`${statusMeta.toneClass} shrink-0`} />
-            <span className="font-semibold sm:hidden">{statusMeta.label}</span>
-            <span className="hidden sm:inline font-medium truncate max-w-[230px]">
+            <span className="font-medium truncate max-w-[230px]">
               {statusMeta.label} · {sourceLabel}
             </span>
-            <span aria-hidden="true" className="hidden md:inline">
-              ·
-            </span>
-            <span className="hidden md:inline">{updatedAtLabel}</span>
+            <span aria-hidden="true">·</span>
+            <span>{updatedAtLabel}</span>
           </button>
-
-          <MobileHeaderUtilities
-            introVideoId={introVideoId}
-            onOpenVideoGuide={onOpenVideoGuide}
-            onToggleLanguage={onToggleLanguage}
-            onToggleTheme={onToggleTheme}
-            theme={theme}
-            msgs={msgs}
-          />
         </div>
       </div>
 

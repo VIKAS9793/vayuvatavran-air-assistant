@@ -49,20 +49,43 @@ describe('WhatsApp Share, Bilingual Advisory & Indian City/State Silhouettes', (
     const hiMsg = buildFamilyAdvisoryText(sample, 'elderly', 'hi');
 
     expect(enMsg).toContain('Mumbai');
+    expect(enMsg).toContain('1.');
+    expect(enMsg).toContain('not a substitute for a doctor');
     expect(enMsg).not.toContain('\u2014');
+    expect(enMsg).not.toContain('\u2013');
     expect(hiMsg).toContain('मुंबई');
+    expect(hiMsg).toContain('1.');
+    expect(hiMsg).toContain('डॉक्टर का विकल्प नहीं');
     expect(hiMsg).not.toContain('\u2014');
+    expect(hiMsg).not.toContain('\u2013');
+
+    const staleSample: AirQualityAssessment = {
+      ...sample,
+      isCachedFallback: true,
+      provenance: {
+        kind: 'stale',
+        freshness: 'stale',
+        isMeasured: false,
+        provider: 'Open-Meteo CAMS',
+        fetchedAtIso: new Date().toISOString(),
+        locationResolution: 'city_model',
+        limitations: ['Stale reading'],
+      },
+    };
+    const staleShare = buildFamilyAdvisoryText(staleSample, 'general', 'en');
+    expect(staleShare).toContain('Older cached reading');
+    expect(staleShare).toContain('Reliable hours unavailable');
 
     const waUrl = buildWhatsAppShareUrl(enMsg);
     expect(waUrl.startsWith('https://wa.me/?text=')).toBe(true);
     expect(decodeURIComponent(waUrl.replace('https://wa.me/?text=', ''))).toContain('Mumbai');
   });
 
-  it('builds AI reply and impact habit share text cleanly', () => {
+  it('builds AI reply and impact habit share text cleanly without false protection claims', () => {
     const replyText = buildAiReplyShareText(
       'Can kids play outside?',
       {
-        answer: 'Step out during 1 PM to 4 PM when air is clearer.',
+        answer: 'Step out during 1 PM to 4 PM when air is clearer\u2014keep masks handy.',
         quickActions: ['Play between 1 PM and 4 PM', 'Keep windows shut tonight', 'Damp mop floors'],
         whyThisMatters: 'Afternoon sun lifts dust.',
         estimatedImpact: 'About 45% cleaner air.',
@@ -73,7 +96,10 @@ describe('WhatsApp Share, Bilingual Advisory & Indian City/State Silhouettes', (
       'en'
     );
     expect(replyText).toContain('Jaipur');
+    expect(replyText).toContain('1. Play between 1 PM and 4 PM');
+    expect(replyText).toContain('Why it helps:');
     expect(replyText).not.toContain('\u2014');
+    expect(replyText).not.toContain('\u2013');
 
     const impactText = buildImpactShareText({
       cityName: 'Kolkata',
@@ -87,7 +113,23 @@ describe('WhatsApp Share, Bilingual Advisory & Indian City/State Silhouettes', (
     });
     expect(impactText).toContain('Kolkata');
     expect(impactText).toContain('28%');
+    expect(impactText).toContain('Modelled dust exposure change');
+    expect(impactText).not.toContain('protection');
     expect(impactText).not.toContain('\u2014');
+    expect(impactText).not.toContain('\u2013');
+
+    const impactHi = buildImpactShareText({
+      cityName: 'कोलकाता',
+      protectionPct: 0,
+      dustSavedUg: 0,
+      co2SavedKg: 0,
+      completedCount: 0,
+      sharedRides: 0,
+      period: 'today',
+      language: 'hi',
+    });
+    expect(impactHi).not.toContain('सुरक्षा');
+    expect(impactHi).not.toContain('\u2014');
   });
 
   it('resolves authentic landmarks for major Indian cities and state fallback queries', () => {
