@@ -172,7 +172,7 @@ export function VoiceRecordingStage({
           disabled={!assessment || voiceState.status === 'requesting_mic'}
           onClick={isRecording ? onStopAndSend : onStartRecording}
           aria-label={isRecording ? msgs.voice.stopRecordingAria : msgs.voice.startSpeakingAria}
-          className="m3e-pressable cursor-pointer rounded-full focus:outline-none disabled:opacity-50"
+          className="m3e-pressable cursor-pointer rounded-full focus-visible:ring-4 focus-visible:ring-[var(--md-sys-color-primary)] disabled:opacity-50"
         >
           <MorphingShape
             shape={getVoiceMorphShape(voiceState.status)}

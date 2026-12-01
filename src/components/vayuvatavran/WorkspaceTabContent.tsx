@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import dynamic from 'next/dynamic';
 import type {
   AirQualityAssessment,
   HouseholdProfileId,
@@ -10,10 +11,15 @@ import type {
 import type { AssistantMachineState, NavTab } from '@/machines/appStateMachine';
 import { getMessages } from '@/i18n/messages';
 import { TodayPulseView } from '@/components/vayuvatavran/TodayPulseView';
-import { IndoorDefenseView } from '@/components/vayuvatavran/IndoorDefenseView';
 import { CompanionView } from '@/components/vayuvatavran/CompanionView';
-import { ImpactLedgerView } from '@/components/vayuvatavran/ImpactLedgerView';
 import type { M3ShapeName } from '@/design/shapes';
+
+const IndoorDefenseView = dynamic(() =>
+  import('@/components/vayuvatavran/IndoorDefenseView').then((mod) => mod.IndoorDefenseView)
+);
+const ImpactLedgerView = dynamic(() =>
+  import('@/components/vayuvatavran/ImpactLedgerView').then((mod) => mod.ImpactLedgerView)
+);
 
 interface WorkspaceTabContentProps {
   readonly activeTab: NavTab;
@@ -34,7 +40,8 @@ interface WorkspaceTabContentProps {
   readonly onOpenVideoGuide: () => void;
   readonly onCopyAdvisory: () => void;
   readonly onCopyText: (text: string) => void;
-  readonly onAskQuestion: (question: string) => void;
+  readonly onRefreshTelemetry?: () => void;
+  readonly onAskQuestion: (question: string) => Promise<unknown> | void;
   readonly onSubmitVoice: (audio: VoiceAudioPayload) => Promise<unknown>;
   readonly onClearChat: () => void;
   readonly onToggleHack: (id: string) => void;
@@ -64,6 +71,7 @@ export function WorkspaceTabContent({
   onOpenVideoGuide,
   onCopyAdvisory,
   onCopyText,
+  onRefreshTelemetry,
   onAskQuestion,
   onSubmitVoice,
   onClearChat,
@@ -81,6 +89,7 @@ export function WorkspaceTabContent({
         language={language}
         completedActionsCount={completedHackIds.length}
         sharedCommuteTrips={sharedCommuteTrips}
+        onRefreshTelemetry={onRefreshTelemetry}
         onAskPrompt={onAskQuestion}
         onOpenWhySheet={onOpenWhySheet}
         onOpenVoiceSheet={onOpenVoiceSheet}
@@ -107,8 +116,6 @@ export function WorkspaceTabContent({
       />
     );
   }
-
-  if (!assessment) return null;
 
   if (activeTab === 'indoor') {
     return (
@@ -140,24 +147,27 @@ export function WorkspaceTabContent({
 
 export function WorkspaceErrorCard({
   language,
+  cityName = 'Mumbai',
   errorMessage,
   onRetry,
 }: {
   readonly language: LanguageCode;
+  readonly cityName?: string;
   readonly errorMessage: string | null;
   readonly onRetry: () => void;
 }): React.ReactElement {
   const msgs = getMessages(language);
   return (
-    <div className="rounded-[28px] bg-[var(--md-sys-color-error-container)] text-[var(--md-sys-color-on-error-container)] p-8 space-y-4">
+    <div className="rounded-[28px] bg-[var(--md-sys-color-error-container)] text-[var(--md-sys-color-on-error-container)] p-6 sm:p-8 space-y-4">
       <h1 className="m3e-section-heading">{msgs.workspace.errorTitle}</h1>
-      <p className="m3e-body">{errorMessage}</p>
+      <p className="m3e-body">{errorMessage ?? msgs.workspace.unavailableBanner}</p>
+      <p className="m3e-supporting opacity-90">{msgs.workspace.unavailableBanner}</p>
       <button
         type="button"
         onClick={onRetry}
         className="m3e-pressable inline-flex items-center gap-2 min-h-[44px] px-5 rounded-full bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] font-semibold cursor-pointer"
       >
-        <span>{msgs.workspace.retryMumbai}</span>
+        <span>{msgs.workspace.retryCityBtn(cityName)}</span>
       </button>
     </div>
   );

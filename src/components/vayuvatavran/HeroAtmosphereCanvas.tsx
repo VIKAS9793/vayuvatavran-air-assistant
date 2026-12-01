@@ -14,6 +14,8 @@ interface HeroAtmosphereCanvasProps {
   readonly activeShape: M3ShapeName;
   readonly isLoading: boolean;
   readonly language: LanguageCode;
+  readonly primaryActionTitle?: string;
+  readonly onRefreshTelemetry?: () => void;
   readonly onOpenWhySheet: () => void;
   readonly onOpenVoiceSheet: () => void;
   readonly onJumpToWindow: () => void;
@@ -25,14 +27,16 @@ interface HeroAtmosphereCanvasProps {
 }
 
 /**
- * Primary Material 3 Expressive atmospheric hero canvas uniting regional skyline artwork,
- * editorial actions, morphing CPCB score badge, and interactive India NAQI scale.
+ * Primary Material 3 Expressive atmospheric hero canvas uniting morphing CPCB score verdict,
+ * provenance disclosure, primary protective action, and quick narration/voice CTAs.
  */
 export function HeroAtmosphereCanvas({
   assessment,
   activeShape,
   isLoading,
   language,
+  primaryActionTitle,
+  onRefreshTelemetry,
   onOpenWhySheet,
   onOpenVoiceSheet,
   onJumpToWindow,
@@ -47,7 +51,10 @@ export function HeroAtmosphereCanvas({
   if (isLoading && !assessment) {
     return (
       <section className="rounded-[34px] p-8 sm:p-10 bg-[var(--md-sys-color-surface-container)] min-h-[300px] flex flex-col items-center justify-center text-center gap-5">
-        <LoadingIndicator size={64} label="Checking local air quality" />
+        <LoadingIndicator
+          size={64}
+          label={language === 'hi' ? 'स्थानीय वायु गुणवत्ता जांची जा रही है' : 'Checking local air quality'}
+        />
         <div>
           <h1 className="m3e-page-heading">{msgs.hero.loadingHeading}</h1>
           <p className="m3e-supporting text-[var(--md-sys-color-on-surface-variant)] mt-2">
@@ -64,16 +71,26 @@ export function HeroAtmosphereCanvas({
 
   return (
     <section
-      aria-label="Current air quality summary"
-      className="relative overflow-hidden rounded-[34px] p-5 sm:p-7 lg:p-8 bg-[var(--aqi-container)] text-[var(--aqi-on-container)] m3e-effects-transition shadow-sm space-y-6"
+      aria-label={language === 'hi' ? 'वर्तमान वायु गुणवत्ता सारांश' : 'Current air quality summary'}
+      className="relative overflow-hidden rounded-[34px] p-5 sm:p-7 lg:p-8 bg-[var(--aqi-container)] text-[var(--aqi-on-container)] m3e-effects-transition shadow-sm space-y-5"
     >
       <div className="pointer-events-none absolute inset-x-0 bottom-0 opacity-25">
         <CitySkylineIllustration landmarkKey={assessment.city.landmarkKey} height={150} />
       </div>
 
+      <HeroScorePanel
+        assessment={assessment}
+        activeShape={activeShape}
+        isLoading={isLoading}
+        language={language}
+        onRefresh={onRefreshTelemetry}
+        onOpenWhySheet={onOpenWhySheet}
+      />
+
       <HeroHeaderActions
         assessment={assessment}
         language={language}
+        primaryActionTitle={primaryActionTitle}
         whatsAppHref={whatsAppHref}
         introVideoId={introVideoId}
         onCopyAdvisory={onCopyAdvisory}
@@ -82,13 +99,6 @@ export function HeroAtmosphereCanvas({
         onOpenVoiceSheet={onOpenVoiceSheet}
         onOpenWhySheet={onOpenWhySheet}
         onOpenVideoGuide={onOpenVideoGuide}
-      />
-
-      <HeroScorePanel
-        assessment={assessment}
-        activeShape={activeShape}
-        isLoading={isLoading}
-        language={language}
       />
     </section>
   );

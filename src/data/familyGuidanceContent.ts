@@ -111,13 +111,13 @@ function buildTipTemplates(start: string, end: string): readonly LocalizedTipTem
     },
     {
       id: 'hack-damp-mop',
-      badge: () => '38% less indoor dust',
+      badge: () => 'Traps settled dust',
       iconName: 'cleaning_services',
       en: {
         title: 'Damp mop floors instead of dry sweeping',
         subtitle: 'Dry brooms lift settled floor dust back into the air children breathe.',
         details:
-          'Wiping with a damp cloth or wet mop traps fine floor dust so it never floats back up to sitting and playing height.',
+          'Wiping with a damp cloth or wet mop traps settled floor dust so it is less likely to re-enter sitting and playing height.',
       },
       hi: {
         title: 'सूखे झाड़ू की जगह गीला पोंछा लगाएं',
@@ -162,19 +162,19 @@ function buildTipTemplates(start: string, end: string): readonly LocalizedTipTem
     },
     {
       id: 'hack-diy-filter',
-      badge: () => 'Low-cost home tip',
+      badge: () => 'Optional filtration tip',
       iconName: 'mode_fan',
       en: {
-        title: 'Budget room-fan air filter trick (under Rs 2,000)',
-        subtitle: 'Simple bedroom dust catcher without buying an expensive air purifier.',
+        title: 'Box-fan with MERV-13 / HEPA filter pad (verify motor airflow)',
+        subtitle: 'Can help capture coarse and fine room dust when sealed properly; supervise while running.',
         details:
-          'Tape a replacement room filter pad cleanly onto the back intake of a regular square table fan. Running it gently in a closed bedroom overnight catches heavy floating dust.',
+          'Only attach a proper HVAC/HEPA replacement pad sealed flush around a sturdy box fan intake so air passes through the media rather than around edges. Stop immediately if the fan motor runs hot or strains.',
       },
       hi: {
-        title: 'कम खर्च में कमरे के पंखे से साफ हवा का जुगाड़',
-        subtitle: 'महंगे प्यूरीफायर के बिना रात में बेडरूम की हवा साफ रखने का आसान तरीका।',
+        title: 'सही फिटेड HEPA/MERV फिल्टर पैड के साथ बॉक्स फैन (सावधानी सहित)',
+        subtitle: 'सीधी सील होने पर बंद कमरे की धूल छानने में मददगार; चलाते समय पंखे की जांच रखें।',
         details:
-          'एक सामान्य चौकोर पंखे के पीछे की तरफ रिप्लेसमेंट एयर फिल्टर पैड टेप से लगाकर रात में बंद कमरे में चलाने से सोते समय धुंध से काफी राहत मिलती है।',
+          'केवल उचित HEPA या MERV फिल्टर पैड को बॉक्स फैन के पिछले हिस्से पर किनारे सील करके लगाएं। यदि पंखे की मोटर ज्यादा गरम हो या आवाज बदले तो तुरंत बंद करें।',
       },
     },
   ];
@@ -184,10 +184,14 @@ function buildTipTemplates(start: string, end: string): readonly LocalizedTipTem
  * Builds localized, low-cost indoor air defense tips synced with today's cleanest ventilation window.
  */
 export function getIndoorDefenseTips(
-  assessment: AirQualityAssessment,
+  assessment: AirQualityAssessment | null,
   language: LanguageCode
 ): readonly IndoorDefenseTip[] {
-  const usableWindow = assessment.provenance?.freshness === 'fresh' ? assessment.bestWindow : null;
+  const isSevereOrVeryPoor = (assessment?.cpcb.aqi ?? 0) >= 301;
+  const usableWindow =
+    assessment && assessment.provenance?.freshness === 'fresh' && !isSevereOrVeryPoor
+      ? assessment.bestWindow
+      : null;
   const startHourLabel = usableWindow?.startHourLabel ?? 'a reliable window';
   const endHourLabel = usableWindow?.endHourLabel ?? 'is available';
   const exposureReductionPct = usableWindow?.exposureReductionPct ?? null;
@@ -203,14 +207,18 @@ export function getIndoorDefenseTips(
  * Returns daily family checklist habits tracked on the My Habits impact ledger.
  */
 export function getRoutineChecklistItems(
-  assessment: AirQualityAssessment,
+  assessment: AirQualityAssessment | null,
   language: LanguageCode
 ): readonly RoutineChecklistItem[] {
   const isHi = language === 'hi';
-  const usableWindow = assessment.provenance?.freshness === 'fresh' ? assessment.bestWindow : null;
-  let ventilationLabel = 'Opened rooms only during a reliable cleaner-air window';
+  const isSevereOrVeryPoor = (assessment?.cpcb.aqi ?? 0) >= 301;
+  const usableWindow =
+    assessment && assessment.provenance?.freshness === 'fresh' && !isSevereOrVeryPoor
+      ? assessment.bestWindow
+      : null;
+  let ventilationLabel = 'Kept outer windows shut when outside haze is elevated';
   if (isHi) {
-    ventilationLabel = 'विश्वसनीय साफ समय मिलने पर ही खिड़कियां खोलीं';
+    ventilationLabel = 'बाहर धुंध अधिक होने पर खिड़कियां बंद रखीं';
     if (usableWindow) {
       ventilationLabel = `केवल साफ समय (${usableWindow.startHourLabel}-${usableWindow.endHourLabel}) में खिड़कियां खोलीं`;
     }

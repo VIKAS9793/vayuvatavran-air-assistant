@@ -15,17 +15,21 @@ interface HeroScorePanelProps {
   readonly activeShape: M3ShapeName;
   readonly isLoading: boolean;
   readonly language: LanguageCode;
+  readonly onRefresh?: () => void;
+  readonly onOpenWhySheet?: () => void;
 }
 
 /**
  * Morphing CPCB NAQI badge, primary dust metrics, local weather comfort pills,
- * and interactive 6-band India scale strip.
+ * provenance disclosure, and interactive 6-band India scale strip.
  */
 export function HeroScorePanel({
   assessment,
   activeShape,
   isLoading,
   language,
+  onRefresh,
+  onOpenWhySheet,
 }: HeroScorePanelProps): React.ReactElement {
   const msgs = getMessages(language);
   const { cpcb, pollutants, weather } = assessment;
@@ -53,7 +57,22 @@ export function HeroScorePanel({
               rangeLabel={cpcb.rangeLabel}
               iconKey={cpcb.iconKey}
             />
-            {isLoading ? <LoadingIndicator size={26} label="Updating air check" /> : null}
+            {isLoading ? (
+              <LoadingIndicator
+                size={26}
+                label={language === 'hi' ? 'वायु जांच अपडेट हो रही है' : 'Updating air check'}
+              />
+            ) : null}
+            {onOpenWhySheet ? (
+              <button
+                type="button"
+                onClick={onOpenWhySheet}
+                className="m3e-pressable min-h-[36px] px-3 rounded-full bg-[var(--md-sys-color-surface-container)] hover:bg-[var(--md-sys-color-surface-container-high)] inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer"
+              >
+                <M3Icon name="info" size={15} />
+                <span>{msgs.hero.whyNumbersBtn}</span>
+              </button>
+            ) : null}
           </div>
 
           <div className="flex flex-wrap justify-center sm:justify-start gap-x-6 gap-y-1.5 text-sm">
@@ -94,6 +113,7 @@ export function HeroScorePanel({
         dataSourceLabel={assessment.dataSourceLabel}
         language={language}
         compact
+        onRefresh={onRefresh}
       />
     </div>
   );

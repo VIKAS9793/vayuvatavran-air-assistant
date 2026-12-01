@@ -31,7 +31,7 @@ export function MobileBottomNav({
   language,
 }: MobileBottomNavProps): React.ReactElement {
   return (
-    <div className="md:hidden fixed bottom-0 inset-x-0 z-40 px-3 pb-3 pt-1 pointer-events-none">
+    <div className="md:hidden fixed bottom-0 inset-x-0 z-40 px-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-1 pointer-events-none">
       <nav
         aria-label="Mobile navigation"
         className="pointer-events-auto max-w-md mx-auto rounded-[28px] bg-[var(--md-sys-color-surface-container-highest)]/95 backdrop-blur-md shadow-xl px-2 py-2 flex items-center justify-around border border-[var(--md-sys-color-outline-variant)]/35"

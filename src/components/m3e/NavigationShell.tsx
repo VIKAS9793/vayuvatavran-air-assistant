@@ -4,6 +4,7 @@ import React from 'react';
 import { getMessages } from '@/i18n/messages';
 import type { NavTab } from '@/machines/appStateMachine';
 import type { CityLocation, LanguageCode } from '@/types/airQuality';
+import type { DataProvenance } from '@/types/dataProvenance';
 import type { M3ShapeName } from '@/design/shapes';
 import { DesktopNavRail } from '@/components/m3e/DesktopNavRail';
 import { TopContextHeader } from '@/components/m3e/TopContextHeader';
@@ -24,6 +25,9 @@ interface NavigationShellProps {
   readonly isLocating: boolean;
   readonly updatedAtLabel: string;
   readonly sourceLabel: string;
+  readonly provenance?: DataProvenance;
+  readonly onRefreshTelemetry?: () => void;
+  readonly isModalOpen?: boolean;
   readonly introVideoId?: string;
   readonly onOpenVideoGuide?: () => void;
   readonly rightPanel?: React.ReactNode;
@@ -50,6 +54,9 @@ export function NavigationShell(props: NavigationShellProps): React.ReactElement
     isLocating,
     updatedAtLabel,
     sourceLabel,
+    provenance,
+    onRefreshTelemetry,
+    isModalOpen = false,
     introVideoId,
     onOpenVideoGuide,
     rightPanel,
@@ -58,7 +65,11 @@ export function NavigationShell(props: NavigationShellProps): React.ReactElement
   const msgs = getMessages(language);
 
   return (
-    <div className="min-h-screen flex flex-col md:flex-row bg-[var(--md-sys-color-background)] text-[var(--md-sys-color-on-background)]">
+    <div
+      inert={isModalOpen}
+      aria-hidden={isModalOpen || undefined}
+      className="min-h-screen flex flex-col md:flex-row bg-[var(--md-sys-color-background)] text-[var(--md-sys-color-on-background)]"
+    >
       <a
         href="#main-content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:px-4 focus:py-2 focus:rounded-full focus:bg-[var(--md-sys-color-primary)] focus:text-[var(--md-sys-color-on-primary)] focus:font-semibold"
@@ -93,6 +104,8 @@ export function NavigationShell(props: NavigationShellProps): React.ReactElement
           isLocating={isLocating}
           updatedAtLabel={updatedAtLabel}
           sourceLabel={sourceLabel}
+          provenance={provenance}
+          onRefreshTelemetry={onRefreshTelemetry}
           introVideoId={introVideoId}
           onOpenVideoGuide={onOpenVideoGuide}
         />

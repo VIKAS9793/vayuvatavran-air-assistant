@@ -11,7 +11,7 @@ import { M3ExpressiveIllustration } from '@/components/m3e/M3ExpressiveIllustrat
 import { useSpeechReader } from '@/utils/shareAndTts';
 
 interface IndoorDefenseViewProps {
-  readonly assessment: AirQualityAssessment;
+  readonly assessment: AirQualityAssessment | null;
   readonly language: LanguageCode;
   readonly completedHackIds: readonly string[];
   readonly onToggleHack: (id: string) => void;
@@ -20,11 +20,52 @@ interface IndoorDefenseViewProps {
 function getIndoorHeadline(
   bestWindow: AirQualityAssessment['bestWindow'],
   shouldSealNow: boolean,
+  isVeryHighSmog: boolean,
   messages: ReturnType<typeof getMessages>
 ): string {
-  if (!bestWindow) return messages.indoor.unavailableHeadline;
+  if (isVeryHighSmog || !bestWindow) return messages.indoor.unavailableHeadline;
   if (shouldSealNow) return messages.indoor.shutHeadline(bestWindow.startHourLabel);
   return messages.indoor.safeHeadline(bestWindow.startHourLabel, bestWindow.endHourLabel);
+}
+
+function resolveIndoorCityName(assessment: AirQualityAssessment | null, language: LanguageCode): string {
+  if (!assessment) return 'India';
+  return language === 'hi' ? assessment.city.hindiName : assessment.city.name;
+}
+
+function resolveIndoorBandLabel(
+  assessment: AirQualityAssessment | null,
+  language: LanguageCode,
+  msgs: ReturnType<typeof getMessages>
+): string {
+  if (!assessment) return msgs.dataStatus.unavailable;
+  return language === 'hi' ? assessment.cpcb.hindiLabel : assessment.cpcb.label;
+}
+
+function resolveUsableIndoorWindow(assessment: AirQualityAssessment | null) {
+  if (!assessment || assessment.provenance?.freshness !== 'fresh') return null;
+  if (assessment.cpcb.aqi >= 301) return null;
+  return assessment.bestWindow;
+}
+
+function buildIndoorBannerContext(
+  assessment: AirQualityAssessment | null,
+  language: LanguageCode,
+  msgs: ReturnType<typeof getMessages>
+) {
+  const aqi = assessment?.cpcb.aqi ?? null;
+  const isVeryHighSmog = aqi !== null && aqi >= 301;
+  const usableWindow = resolveUsableIndoorWindow(assessment);
+  const shouldSealNow = aqi === null || aqi >= 150 || !usableWindow;
+  const cityName = resolveIndoorCityName(assessment, language);
+  const bandLabel = resolveIndoorBandLabel(assessment, language, msgs);
+
+  return {
+    aqi,
+    shouldSealNow,
+    headline: getIndoorHeadline(usableWindow, shouldSealNow, isVeryHighSmog, msgs),
+    summaryText: aqi === null ? msgs.workspace.unavailableBanner : msgs.indoor.summary(cityName, aqi, bandLabel),
+  };
 }
 
 /**
@@ -37,18 +78,13 @@ export function IndoorDefenseView({
   onToggleHack,
 }: IndoorDefenseViewProps): React.ReactElement {
   const msgs = getMessages(language);
-  const { cpcb, bestWindow, city } = assessment;
-  const usableWindow = assessment.provenance?.freshness === 'fresh' ? bestWindow : null;
-  const shouldSealNow = cpcb.aqi >= 150 || !usableWindow;
   const tts = useSpeechReader();
   const hacks = getIndoorDefenseTips(assessment, language);
-  const headline = getIndoorHeadline(usableWindow, shouldSealNow, msgs);
-  const cityName = language === 'hi' ? city.hindiName : city.name;
-  const bandLabel = language === 'hi' ? cpcb.hindiLabel : cpcb.label;
+  const ctx = buildIndoorBannerContext(assessment, language, msgs);
 
   return (
     <div className="space-y-6">
-      <TonalCard tone={shouldSealNow ? 'tertiary' : 'secondary'} className="!p-6 sm:!p-7">
+      <TonalCard tone={ctx.shouldSealNow ? 'tertiary' : 'secondary'} className="!p-6 sm:!p-7">
         <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-center">
           <div className="md:col-span-7 space-y-3">
             <div className="inline-flex items-center gap-2 text-xs font-bold uppercase tracking-wider">
@@ -56,8 +92,8 @@ export function IndoorDefenseView({
               <span>{msgs.indoor.eyebrow}</span>
             </div>
 
-            <h1 className="m3e-page-heading">{headline}</h1>
-            <p className="m3e-body opacity-90">{msgs.indoor.summary(cityName, cpcb.aqi, bandLabel)}</p>
+            <h1 className="m3e-page-heading">{ctx.headline}</h1>
+            <p className="m3e-body opacity-90">{ctx.summaryText}</p>
 
             {tts.supported ? (
               <div className="pt-1">
@@ -82,7 +118,11 @@ export function IndoorDefenseView({
             <div className="p-1.5 rounded-[26px] m3e-illustration-frame shadow-xs">
               <M3ExpressiveIllustration
                 src="/images/indoor-cozy-home-960.webp"
-                alt="Sunlit Indian home interior with indoor plants, floor mop, and kitchen exhaust hood"
+                alt={
+                  language === 'hi'
+                    ? 'इनडोर पौधों, गीले पोंछे और रसोई एग्जॉस्ट हुड वाला साफ भारतीय घर'
+                    : 'Sunlit Indian home interior with indoor plants, floor mop, and kitchen exhaust hood'
+                }
                 width={480}
                 height={360}
                 className="h-44 sm:h-52 w-full"

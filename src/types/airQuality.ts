@@ -142,6 +142,7 @@ export interface ImpactMathEstimate {
   readonly commuteCo2SavedKg: number;
   readonly hasReliableInputs: boolean;
   readonly assumptions: readonly string[];
+  readonly hindiAssumptions?: readonly string[];
 }
 
 export const SUPPORTED_SPEECH_LOCALES = [

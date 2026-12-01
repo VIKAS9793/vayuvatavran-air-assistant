@@ -43,7 +43,7 @@ export function DesktopNavRail({
 
   return (
     <aside
-      aria-label="Primary navigation"
+      aria-label={msgs.nav.primaryNavAria}
       className="hidden md:flex md:w-[92px] lg:w-[256px] shrink-0 flex-col justify-between p-4 lg:p-5 bg-[var(--md-sys-color-surface-container-low)] border-r border-[var(--md-sys-color-outline-variant)]/35 sticky top-0 h-screen"
     >
       <div className="flex flex-col gap-6">
@@ -59,14 +59,16 @@ export function DesktopNavRail({
           </div>
         </div>
 
-        <nav className="flex flex-col gap-2" aria-label="Views">
+        <nav className="flex flex-col gap-2" aria-label={msgs.nav.viewsNavAria}>
           {NAV_ITEMS.map((item) => {
             const active = activeTab === item.id;
+            const navLabel = language === 'hi' ? item.hindiLabel : item.label;
             return (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => onSelectTab(item.id)}
+                aria-label={navLabel}
                 aria-current={active ? 'page' : undefined}
                 className={`m3e-pressable flex items-center justify-center lg:justify-start gap-3.5 min-h-[52px] px-3 lg:px-4 rounded-full cursor-pointer ${
                   active
@@ -75,9 +77,7 @@ export function DesktopNavRail({
                 }`}
               >
                 <M3Icon name={item.iconName} filled={active} size={22} />
-                <span className="hidden lg:inline text-base">
-                  {language === 'hi' ? item.hindiLabel : item.label}
-                </span>
+                <span className="hidden lg:inline text-base">{navLabel}</span>
               </button>
             );
           })}

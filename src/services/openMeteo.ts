@@ -6,7 +6,11 @@ import type {
   PollutantReadings,
   WeatherSnapshot,
 } from '@/types/airQuality';
-import { calculateCpcbAqi } from '@/utils/cpcbAqi';
+import {
+  calculateCpcbAqi,
+  computeOfficialCpcbWindowAqi,
+} from '@/utils/cpcbAqi';
+import type { AqiCalculationBasis } from '@/types/dataProvenance';
 import { TtlBoundedCache } from '@/utils/boundedCache';
 import { SERVER_CONFIG } from '@/config/server';
 import {
@@ -267,28 +271,116 @@ function buildFeedUrls(lat: number, lon: number): { aqUrl: string; weatherUrl: s
   return { aqUrl: aqUrl.toString(), weatherUrl: weatherUrl.toString() };
 }
 
-function buildLiveProvenance(
-  city: CityLocation,
-  now: Date,
+function toIstOffsetIso(rawSlotTime: string | undefined): string | undefined {
+  if (!rawSlotTime) return undefined;
+  if (/[Z+]\d{2}:\d{2}$/.test(rawSlotTime) || rawSlotTime.endsWith('Z')) return rawSlotTime;
+  const trimmed = rawSlotTime.slice(0, 16);
+  return trimmed.length === 16 ? `${trimmed}:00+05:30` : rawSlotTime;
+}
+
+function resolveCpcbWithBasis(
+  aqHourly: OpenMeteoAirResponse['hourly'],
+  currentIdx: number,
+  currentPollutants: PollutantReadings,
   waqiStation: WaqiStationReading | null
-): AirQualityAssessment['provenance'] {
+): { readonly cpcb: ReturnType<typeof calculateCpcbAqi>; readonly basis: AqiCalculationBasis } {
+  if (waqiStation) {
+    return {
+      cpcb: calculateCpcbAqi(currentPollutants),
+      basis: 'station_pm_blended',
+    };
+  }
+  const coSeriesMg = aqHourly?.carbon_monoxide?.map((v) =>
+    typeof v === 'number' && Number.isFinite(v) ? v / 1000 : null
+  );
+  const official = computeOfficialCpcbWindowAqi(
+    {
+      pm25: aqHourly?.pm2_5,
+      pm10: aqHourly?.pm10,
+      no2: aqHourly?.nitrogen_dioxide,
+      so2: aqHourly?.sulphur_dioxide,
+      coMgM3: coSeriesMg,
+      o3: aqHourly?.ozone,
+    },
+    currentIdx
+  );
+  if (official) {
+    return official;
+  }
+  return {
+    cpcb: calculateCpcbAqi(currentPollutants),
+    basis: 'hourly_screening',
+  };
+}
+
+function buildLiveProvenance(params: {
+  readonly city: CityLocation;
+  readonly now: Date;
+  readonly slotIso: string | undefined;
+  readonly hasForecastSlots: boolean;
+  readonly weatherResOk: boolean;
+  readonly waqiStation: WaqiStationReading | null;
+  readonly calculationBasis: AqiCalculationBasis;
+}): AirQualityAssessment['provenance'] {
+  const {
+    city,
+    now,
+    slotIso,
+    hasForecastSlots,
+    weatherResOk,
+    waqiStation,
+    calculationBasis,
+  } = params;
+  const forecastRunAtIso = hasForecastSlots ? toIstOffsetIso(slotIso) : undefined;
+  const extraNotes: string[] = [];
+  if (calculationBasis === 'hourly_screening') {
+    extraNotes.push(
+      'Fewer than 16 past hourly samples or 3 pollutants were available; score is an hourly screening value rather than a 24-hour CPCB bulletin.'
+    );
+  } else if (calculationBasis === 'cpcb_24h_official') {
+    extraNotes.push(
+      'AQI follows CPCB 24h (PM/NO2/SO2) and 8h (CO/O3) rolling windows over regional atmospheric model output.'
+    );
+  }
+  if (!weatherResOk) {
+    extraNotes.push(
+      'Weather forecast feed was unavailable; temperature, humidity, and wind are marked unavailable.'
+    );
+  }
+
   if (waqiStation) {
     return {
       kind: 'measured',
       freshness: 'fresh',
-      provider: 'WAQI station + Open-Meteo CAMS',
+      isMeasured: true,
+      calculationBasis,
+      provider: 'WAQI Ground Station + Open-Meteo CAMS',
+      stationName: waqiStation.stationName,
+      stationDistanceKm: waqiStation.distanceKm,
+      observedAtIso: waqiStation.observedAtIso ?? toIstOffsetIso(slotIso),
+      forecastRunAtIso,
       fetchedAtIso: now.toISOString(),
       locationResolution: 'station',
-      limitations: ['Station particulate readings are blended with modelled gases and forecast values.'],
+      limitations: [
+        'WAQI US-EPA PM sub-indices are inverted to estimated ug/m3 for CPCB comparability; gases and 24-hour curves remain Open-Meteo CAMS atmospheric estimates.',
+        ...extraNotes,
+      ],
     };
   }
   return {
     kind: 'model_estimate',
     freshness: 'fresh',
+    isMeasured: false,
+    calculationBasis,
     provider: 'Open-Meteo CAMS',
+    observedAtIso: toIstOffsetIso(slotIso),
+    forecastRunAtIso,
     fetchedAtIso: now.toISOString(),
     locationResolution: city.isGeolocated ? 'coordinate_model' : 'city_model',
-    limitations: ['Air-quality values are regional atmospheric model estimates, not station measurements.'],
+    limitations: [
+      'Air-quality values are regional atmospheric model estimates, not physical monitoring station sensors.',
+      ...extraNotes,
+    ],
   };
 }
 
@@ -296,6 +388,7 @@ function assembleAssessment(
   city: CityLocation,
   aqJson: OpenMeteoAirResponse,
   weatherJson: OpenMeteoWeatherResponse,
+  weatherResOk: boolean,
   waqiStation: WaqiStationReading | null
 ): AirQualityAssessment {
   const times = aqJson.hourly?.time ?? [];
@@ -305,6 +398,12 @@ function assembleAssessment(
 
   const currentIdx = getCurrentIstIndex(times);
   const currentPollutants = extractPollutantsAt(aqJson.hourly, currentIdx, waqiStation);
+  const { cpcb, basis } = resolveCpcbWithBasis(
+    aqJson.hourly,
+    currentIdx,
+    currentPollutants,
+    waqiStation
+  );
   const hourly24h = buildHourlyForecastSlots(aqJson.hourly, weatherJson.hourly, times, currentIdx);
   const now = new Date();
   const updatedAtLabel = new Intl.DateTimeFormat('en-IN', {
@@ -319,10 +418,10 @@ function assembleAssessment(
     updatedAtIso: now.toISOString(),
     updatedAtLabel: `${updatedAtLabel} IST`,
     dataSourceLabel: waqiStation
-      ? `Live local station & forecast (${waqiStation.stationName ?? city.name})`
-      : 'Live local air check · Official India scale',
+      ? `Station PM & regional model (${waqiStation.stationName ?? city.name})`
+      : 'Regional atmospheric model (Open-Meteo CAMS) · India scale',
     isCachedFallback: false,
-    cpcb: calculateCpcbAqi(currentPollutants),
+    cpcb,
     pollutants: {
       pm25: currentPollutants.pm25 === null ? null : Number(currentPollutants.pm25.toFixed(1)),
       pm10: currentPollutants.pm10 === null ? null : Number(currentPollutants.pm10.toFixed(1)),
@@ -335,7 +434,15 @@ function assembleAssessment(
     weather: buildWeatherSnapshot(weatherJson.hourly, currentIdx),
     hourly24h,
     bestWindow: computeBestCleanAirWindow(hourly24h),
-    provenance: buildLiveProvenance(city, now, waqiStation),
+    provenance: buildLiveProvenance({
+      city,
+      now,
+      slotIso: times[currentIdx],
+      hasForecastSlots: hourly24h.some((slot) => slot.aqi !== null),
+      weatherResOk,
+      waqiStation,
+      calculationBasis: basis,
+    }),
   };
 }
 
@@ -354,8 +461,8 @@ export async function fetchAirQualityAssessment(
 
   try {
     const [aqRes, weatherRes, waqiStation] = await Promise.all([
-      fetch(aqUrl, { signal: AbortSignal.timeout(8000) }),
-      fetch(weatherUrl, { signal: AbortSignal.timeout(8000) }),
+      fetch(aqUrl, { signal: AbortSignal.timeout(SERVER_CONFIG.telemetryTimeoutMs) }),
+      fetch(weatherUrl, { signal: AbortSignal.timeout(SERVER_CONFIG.telemetryTimeoutMs) }),
       fetchOptionalWaqiGroundStation(city.latitude, city.longitude),
     ]);
 
@@ -368,16 +475,20 @@ export async function fetchAirQualityAssessment(
       ? ((await weatherRes.json()) as OpenMeteoWeatherResponse)
       : { hourly: undefined };
 
-    const assessment = assembleAssessment(city, aqJson, weatherJson, waqiStation);
+    const assessment = assembleAssessment(city, aqJson, weatherJson, weatherRes.ok, waqiStation);
     telemetryCache.set(cacheKey, assessment);
     return assessment;
   } catch (err) {
     const staleFallback = telemetryCache.getStaleFallback(cacheKey);
     if (staleFallback) {
+      const ageMs = Math.max(0, Date.now() - Date.parse(staleFallback.updatedAtIso));
+      if (!Number.isFinite(ageMs) || ageMs > SERVER_CONFIG.telemetryMaxStaleAgeMs) {
+        throw err;
+      }
       return {
         ...staleFallback,
         isCachedFallback: true,
-        dataSourceLabel: 'Stale cached air estimate, last refreshed earlier',
+        dataSourceLabel: 'Outdated cached air estimate (reconnect required)',
         provenance: {
           ...(staleFallback.provenance ?? {
             kind: 'model_estimate' as const,
@@ -388,13 +499,12 @@ export async function fetchAirQualityAssessment(
           }),
           kind: 'stale',
           freshness: 'stale',
-          ageMinutes: Math.max(
-            0,
-            Math.round((Date.now() - Date.parse(staleFallback.updatedAtIso)) / 60_000)
-          ),
+          isMeasured: false,
+          fetchedAtIso: staleFallback.updatedAtIso,
+          ageMinutes: Math.max(1, Math.round(ageMs / 60_000)),
           limitations: [
             ...(staleFallback.provenance?.limitations ?? []),
-            'The provider could not be refreshed; do not treat this as current data.',
+            'Upstream refresh failed; displaying time-bounded cached estimate only. Do not treat as current.',
           ],
         },
       };

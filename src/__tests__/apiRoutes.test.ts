@@ -5,12 +5,16 @@ import { POST as postAssistant } from '@/app/api/assistant/route';
 import { clearGeocodeCacheForTest } from '@/services/indiaGeocoding';
 import { clearTelemetryCacheForTest } from '@/services/openMeteo';
 import { resetQuotaGuardrailsForTest } from '@/services/geminiAssistant';
+import { resetOperationalMetricsForTest } from '@/utils/metrics';
+import { resetRateLimiterForTest } from '@/utils/rateLimiter';
 import { DEFAULT_CITY } from '@/data/indianCities';
 describe('Next.js App Router API Integration & Security Suites', () => {
   beforeEach(() => {
     clearGeocodeCacheForTest();
     clearTelemetryCacheForTest();
     resetQuotaGuardrailsForTest();
+    resetRateLimiterForTest();
+    resetOperationalMetricsForTest();
   });
 
   afterEach(() => {

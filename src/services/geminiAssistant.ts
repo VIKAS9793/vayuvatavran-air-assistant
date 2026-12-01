@@ -13,10 +13,12 @@ import {
 } from '@/types/airQuality';
 import { buildPersonalizedTriage } from '@/utils/impactMath';
 import { TtlBoundedCache } from '@/utils/boundedCache';
+import { hasValidAudioSignature } from '@/utils/audioValidation';
 import { redactSecrets } from '@/utils/secretRedaction';
 import { SERVER_CONFIG } from '@/config/server';
 import {
   getRecommendationSafetyDecision,
+  hasAcuteClinicalSymptoms,
   validateRecommendationSafety,
   type RecommendationActivity,
 } from '@/utils/recommendationSafety';
@@ -48,6 +50,7 @@ let metrics = {
   cacheHits: 0,
   liveGeminiCalls: 0,
   quotaFallbacks: 0,
+  safetyRejections: 0,
 };
 
 /**
@@ -114,7 +117,10 @@ export function isValidAudioPayload(audio: VoiceAudioPayload): boolean {
     return false;
   }
   const decoded = Buffer.from(audio.dataBase64, 'base64');
-  return decoded.byteLength >= 100 && decoded.byteLength <= MAX_DECODED_AUDIO_BYTES;
+  if (decoded.byteLength < 100 || decoded.byteLength > MAX_DECODED_AUDIO_BYTES) {
+    return false;
+  }
+  return hasValidAudioSignature(audio.mimeType, decoded);
 }
 
 export function normalizeSpeechLocale(
@@ -163,7 +169,7 @@ export function resetQuotaGuardrailsForTest(): void {
   adviceCache.clear();
   modelCooldownUntil.clear();
   clientPool.clear();
-  metrics = { cacheHits: 0, liveGeminiCalls: 0, quotaFallbacks: 0 };
+  metrics = { cacheHits: 0, liveGeminiCalls: 0, quotaFallbacks: 0, safetyRejections: 0 };
 }
 
 export function getAssistantQuotaHealth(): {
@@ -171,6 +177,7 @@ export function getAssistantQuotaHealth(): {
   readonly cacheHits: number;
   readonly liveGeminiCalls: number;
   readonly quotaFallbacks: number;
+  readonly safetyRejections: number;
   readonly coolingModels: readonly string[];
 } {
   const now = Date.now();
@@ -183,6 +190,7 @@ export function getAssistantQuotaHealth(): {
     cacheHits: metrics.cacheHits,
     liveGeminiCalls: metrics.liveGeminiCalls,
     quotaFallbacks: metrics.quotaFallbacks,
+    safetyRejections: metrics.safetyRejections,
     coolingModels,
   };
 }
@@ -214,28 +222,89 @@ function isCommuteQuestion(question: string): boolean {
   return ['commute', 'travel', 'यात्रा'].some((term) => question.includes(term));
 }
 
-function pickFallbackAnswer(ctx: AssistantRequestContext, question: string): string {
+function getVoiceFallbackPrefix(hasAudio: boolean, isHi: boolean): string {
+  if (!hasAudio) return '';
+  return isHi
+    ? 'वॉयस ट्रांसक्रिप्शन अभी उपलब्ध नहीं है, इसलिए शहर की स्थिति के आधार पर सामान्य सुरक्षा सलाह दी जा रही है। '
+    : 'Voice transcription is unavailable right now, so general precautions for your city are shown. ';
+}
+
+function getAcuteFallbackText(voicePrefix: string, isHi: boolean): string {
+  return isHi
+    ? `${voicePrefix}यदि सांस फूलना, सीने में दर्द या अस्थमा अटैक जैसे गंभीर लक्षण हैं, तो कृपया तुरंत डॉक्टर या आपातकालीन सेवा (108/112) से संपर्क करें और धुएं से दूर घर के अंदर आराम करें।`
+    : `${voicePrefix}If someone is experiencing wheezing, shortness of breath, chest tightness, or an asthma attack, please seek urgent medical attention or call emergency care (108/112) immediately and rest indoors away from smoke.`;
+}
+
+function formatUncertainSuffix(hasBestWindow: boolean, isHi: boolean): string {
+  if (hasBestWindow) return '';
+  return isHi ? ' जानकारी सीमित है।' : ' Available forecast data is limited.';
+}
+
+function buildTopicFallbackAnswer(params: {
+  readonly ctx: AssistantRequestContext;
+  readonly qLower: string;
+  readonly voicePrefix: string;
+  readonly windowText: string;
+  readonly uncertainText: string;
+}): string {
+  const { ctx, qLower, voicePrefix, windowText, uncertainText } = params;
   const { assessment, language } = ctx;
   const { cpcb, pollutants, weather } = assessment;
   const bestWindow = fallbackWindow(ctx);
   const isHi = language === 'hi';
-  const windowText = formatWindowText(bestWindow, language, 'अभी कोई समय-विशेष सलाह उपलब्ध नहीं है', 'no time-specific window is available');
-  const pm25Text = formatNullableMetric(pollutants.pm25, ' µg/m³', language);
+  const pm25Text = formatNullableMetric(pollutants.pm25, ' ug/m3', language);
   const windText = formatNullableMetric(weather.windSpeedKmh, ' km/h', language);
-  let uncertainText = '';
-  if (!bestWindow) uncertainText = isHi ? ' जानकारी सीमित है।' : ' The available data is limited.';
-  const qLower = question.toLowerCase();
 
   if (isIndoorQuestion(qLower)) {
-    if (isHi) return `${assessment.city.hindiName} में अभी हवा का स्तर ${cpcb.aqi} (${cpcb.hindiLabel}) है। घर की हवा साफ रखने के लिए ${windowText} के बारे में ध्यान रखें, झाड़ू की जगह गीला पोंछा लगाएं, रसोई में एग्जॉस्ट चलाएं और अगरबत्ती व धूप से बचें।${uncertainText}`;
-    return `In ${assessment.city.name}, today's air score is ${cpcb.aqi} (${cpcb.label}) with fine dust at ${pm25Text}. Keep outside windows shut during haze, use ${windowText} only if a current cleaner window is available, damp-mop floors instead of dry sweeping, and run your kitchen exhaust while cooking.${uncertainText}`;
+    return isHi
+      ? `${voicePrefix}${assessment.city.hindiName} में अभी हवा का स्तर ${cpcb.aqi} (${cpcb.hindiLabel}) है। घर की हवा साफ रखने के लिए ${windowText} पर ध्यान दें, गीला पोंछा लगाएं, रसोई एग्जॉस्ट चलाएं और अगरबत्ती से बचें।${uncertainText}`
+      : `${voicePrefix}In ${assessment.city.name}, today's air score is ${cpcb.aqi} (${cpcb.label}) with PM2.5 at ${pm25Text}. Keep outside windows shut during haze, use ${windowText} only when verified fresh, damp-mop floors instead of dry sweeping, and run kitchen exhaust while cooking.${uncertainText}`;
   }
   if (isCommuteQuestion(qLower)) {
-    if (isHi) return `हवा की रफ्तार ${windText} है। बाहर निकलना हो तो ${windowText} पर विचार करें, मेट्रो या साझा वाहन चुनें और N95 मास्क पहनें।${uncertainText}`;
-    return `With breeze at ${windText}, plan road travel near ${windowText} only when current data supports it. Taking Metro or shared transit can reduce roadside smoke exposure.${uncertainText}`;
+    return isHi
+      ? `${voicePrefix}हवा की रफ्तार ${windText} है। जरूरी यात्रा में ${windowText} पर ध्यान दें, मेट्रो या साझा वाहन चुनें और N95 मास्क पहनें।${uncertainText}`
+      : `${voicePrefix}With breeze at ${windText}, schedule road travel near ${windowText} when current data supports it. Taking Metro or shared transit and wearing a fitted N95 mask helps reduce roadside exhaust exposure.${uncertainText}`;
   }
-  if (isHi) return `${assessment.city.hindiName} में अभी हवा का स्तर ${cpcb.aqi} (${cpcb.hindiLabel}) है। ${bestWindow?.hindiSummary ?? 'समय-विशेष साफ हवा की जानकारी उपलब्ध नहीं है।'} संवेदनशील सदस्यों के लिए कठिन व्यायाम घर के भीतर करें।${uncertainText}`;
-  return `In ${assessment.city.name}, today's air score is ${cpcb.aqi} (${cpcb.label}), mainly from ${cpcb.dominantLabel.toLowerCase()}. ${bestWindow?.summary ?? 'No time-specific cleaner-air window is available.'} Plan outdoor activity cautiously and avoid strenuous exertion when data is limited.${uncertainText}`;
+  if (isHi) return `${voicePrefix}${assessment.city.hindiName} में अभी हवा का स्तर ${cpcb.aqi} (${cpcb.hindiLabel}) है। ${bestWindow?.hindiSummary ?? 'समय-विशेष साफ हवा की जानकारी उपलब्ध नहीं है।'} कठिन व्यायाम घर के भीतर रखें।${uncertainText}`;
+  return `${voicePrefix}In ${assessment.city.name}, today's air score is ${cpcb.aqi} (${cpcb.label}), mainly from ${cpcb.dominantLabel.toLowerCase()}. ${bestWindow?.summary ?? 'No time-specific cleaner-air window is available.'} Plan outdoor activity cautiously and avoid strenuous exertion outdoors.${uncertainText}`;
+}
+
+function pickFallbackAnswer(ctx: AssistantRequestContext, question: string): string {
+  const { assessment, language, profile } = ctx;
+  const { cpcb } = assessment;
+  const bestWindow = fallbackWindow(ctx);
+  const isHi = language === 'hi';
+  const voicePrefix = getVoiceFallbackPrefix(Boolean(ctx.audio), isHi);
+  if (hasAcuteClinicalSymptoms(question)) {
+    return getAcuteFallbackText(voicePrefix, isHi);
+  }
+
+  const decision = getRecommendationSafetyDecision({
+    assessment,
+    profile,
+    activity: inferRecommendationActivity(question),
+  });
+  const windowText = formatWindowText(
+    bestWindow,
+    language,
+    'अभी कोई समय-विशेष सलाह उपलब्ध नहीं है',
+    'no time-specific window is available'
+  );
+  const uncertainText = formatUncertainSuffix(Boolean(bestWindow), isHi);
+
+  if (decision.guidanceLevel === 'indoors') {
+    return isHi
+      ? `${voicePrefix}${assessment.city.hindiName} में हवा का स्तर ${cpcb.aqi} (${cpcb.hindiLabel}) है। कृपया बच्चों और संवेदनशील सदस्यों को घर के अंदर रखें और बाहरी खिड़कियां बंद रखें।${uncertainText}`
+      : `${voicePrefix}In ${assessment.city.name}, today's air score is ${cpcb.aqi} (${cpcb.label}). Keep children and vulnerable members indoors with outer windows shut rather than scheduling outdoor play.${uncertainText}`;
+  }
+
+  return buildTopicFallbackAnswer({
+    ctx,
+    qLower: question.toLowerCase(),
+    voicePrefix,
+    windowText,
+    uncertainText,
+  });
 }
 
 function inferRecommendationActivity(question: string): RecommendationActivity {
@@ -245,6 +314,27 @@ function inferRecommendationActivity(question: string): RecommendationActivity {
   if (lower.includes('child') || lower.includes('kid') || lower.includes('play') || lower.includes('बच्च')) return 'outdoor_play';
   if (lower.includes('walk') || lower.includes('exercise') || lower.includes('दौड़')) return 'walk';
   return 'general_question';
+}
+
+function buildFallbackQuickActions(
+  question: string,
+  triage: ReturnType<typeof buildPersonalizedTriage>,
+  isHi: boolean
+): readonly string[] {
+  if (!hasAcuteClinicalSymptoms(question)) {
+    return triage.map((item) => (isHi ? item.hindiTitle : item.title));
+  }
+  return isHi
+    ? [
+        'सांस फूलने या सीने में दर्द पर तुरंत डॉक्टर या 108/112 से संपर्क करें',
+        'व्यक्ति को धुएं से दूर शांत कमरे में बैठाएं और बाहरी खिड़कियां बंद रखें',
+        'निर्धारित इनहेलर या आपात दवा पास रखें; लक्षण अनदेखे न करें',
+      ]
+    : [
+        'Seek prompt medical care or call emergency services (108/112) for severe symptoms',
+        'Move indoors away from outdoor smoke and close exterior windows',
+        'Keep prescribed inhalers or rescue medication handy; never ignore distress',
+      ];
 }
 
 /**
@@ -262,6 +352,7 @@ export function buildDeterministicFallback(
     assessment,
     profile,
     activity: inferRecommendationActivity(ctx.question ?? ''),
+    question: ctx.question,
   });
   const bestWindowText = formatWindowText(bestWindow, language, 'समय-विशेष जानकारी उपलब्ध नहीं है', 'no time-specific window is available');
   const temperatureText = formatNullableMetric(weather.temperatureC, '°C', language);
@@ -278,12 +369,13 @@ export function buildDeterministicFallback(
     estimatedImpact = 'समय-विशेष संपर्क अनुमान उपलब्ध नहीं है।';
   }
 
-  const voiceLabel = isHi ? 'आवाज़ से पूछा गया सवाल' : 'Spoken family question';
+  const quickActions = buildFallbackQuickActions(ctx.question ?? '', triage, isHi);
+
   return {
-    transcript: ctx.audio ? voiceLabel : undefined,
+    transcript: undefined,
     detectedLanguageCode: isHi ? 'hi-IN' : 'en-IN',
     answer: pickFallbackAnswer(ctx, ctx.question ?? ''),
-    quickActions: triage.map((item) => (isHi ? item.hindiTitle : item.title)),
+    quickActions,
     whyThisMatters,
     estimatedImpact,
     guidanceLevel: decision.guidanceLevel,
@@ -360,6 +452,12 @@ function buildGroundedPrompt(ctx: AssistantRequestContext, safeQuestion: string)
     : `<<<USER_INPUT>>>\n${safeQuestion}\n<<<END_USER_INPUT>>>`;
 
   const provenance = assessment.provenance;
+  const safetyFloor = getRecommendationSafetyDecision({
+    assessment,
+    profile,
+    activity: inferRecommendationActivity(safeQuestion),
+    question: safeQuestion,
+  });
   const windowText = assessment.bestWindow
     ? `${assessment.bestWindow.startHourLabel}-${assessment.bestWindow.endHourLabel} (Score ~${assessment.bestWindow.avgAqi}, ~${assessment.bestWindow.exposureReductionPct}% cleaner than peak hours)`
     : 'Unavailable because forecast inputs are incomplete';
@@ -371,10 +469,11 @@ LOCAL AIR CONDITIONS:
 - City: ${assessment.city.name}, ${assessment.city.state}
 - Official India Air Score: ${assessment.cpcb.aqi} (${assessment.cpcb.label})
 - Main Cause: ${assessment.cpcb.dominantLabel}
-- Fine Dust (PM2.5): ${pollutantText(assessment.pollutants.pm25)} µg/m³ | Coarse Dust (PM10): ${pollutantText(assessment.pollutants.pm10)} µg/m³
-- Weather: ${weatherText(assessment.weather.temperatureC, '°C')}, Humidity ${weatherText(assessment.weather.humidityPct, '%')}, Breeze ${weatherText(assessment.weather.windSpeedKmh, ' km/h')}
+- Dust & Gases: PM2.5 ${pollutantText(assessment.pollutants.pm25)} ug/m3 | PM10 ${pollutantText(assessment.pollutants.pm10)} ug/m3 | NO2 ${pollutantText(assessment.pollutants.no2)} ug/m3 | SO2 ${pollutantText(assessment.pollutants.so2)} ug/m3 | CO ${pollutantText(assessment.pollutants.coMgM3)} mg/m3 | O3 ${pollutantText(assessment.pollutants.o3)} ug/m3
+- Weather & Mixing: ${weatherText(assessment.weather.temperatureC, '°C')}, Humidity ${weatherText(assessment.weather.humidityPct, '%')}, Breeze ${weatherText(assessment.weather.windSpeedKmh, ' km/h')}, Inversion risk ${assessment.weather.inversionRisk}
 - Cleaner Breeze Window Today: ${windowText}
-- Data freshness: ${provenance?.freshness ?? 'unavailable'}; provider: ${provenance?.provider ?? 'unavailable'}; location resolution: ${provenance?.locationResolution ?? 'unknown'}
+- Data freshness: ${provenance?.freshness ?? 'unavailable'}; provider: ${provenance?.provider ?? 'unavailable'}; resolution: ${provenance?.locationResolution ?? 'unknown'}; basis: ${provenance?.calculationBasis ?? 'unknown'}
+- Deterministic minimum guidanceLevel required: ${safetyFloor.guidanceLevel} (allowsTimeSpecificAdvice=${String(safetyFloor.allowsTimeSpecificAdvice)})
 - Limitations: ${provenance?.limitations.join('; ') ?? 'Freshness metadata was not supplied.'}
 - Household Focus: ${profile}
 - App Language Preference: ${language}
@@ -414,15 +513,21 @@ export function parseGeminiReplyPayload(
     modelUsed: model,
     mode: 'gemini',
   };
+  const questionText = candidate.transcript ?? ctx.question ?? '';
   const validation = validateRecommendationSafety(
     candidate,
     getRecommendationSafetyDecision({
       assessment: ctx.assessment,
       profile: ctx.profile,
-      activity: inferRecommendationActivity(ctx.question ?? ''),
-    })
+      activity: inferRecommendationActivity(questionText),
+      question: questionText,
+    }),
+    { assessment: ctx.assessment, language: ctx.language }
   );
-  if (!validation.valid) return null;
+  if (!validation.valid) {
+    metrics.safetyRejections += 1;
+    return null;
+  }
   return { ...candidate, safetyValidated: true };
 }
 
@@ -493,6 +598,10 @@ async function runModelAttempt(
   }
 }
 
+function sleepMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 async function runModelCascade(
   ai: GoogleGenAI,
   ctx: AssistantRequestContext,
@@ -505,6 +614,9 @@ async function runModelCascade(
     if (isModelInCooldown(model)) continue;
     let attempt = 0;
     while (attempt <= SERVER_CONFIG.assistantRetryCount) {
+      if (attempt > 0) {
+        await sleepMs(150 * 2 ** (attempt - 1));
+      }
       const attemptResult = await runModelAttempt(ai, model, systemInstruction, groundedPrompt, ctx);
       if (attemptResult.response) return attemptResult.response;
       if (!attemptResult.retry) break;

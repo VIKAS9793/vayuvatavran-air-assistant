@@ -9,10 +9,15 @@ export interface StoredPrefs {
   readonly profile: HouseholdProfileId;
   readonly completedHackIds: readonly string[];
   readonly sharedCommuteTrips: number;
+  readonly habitsDateIst: string;
   readonly autoSpeakVoice: boolean;
 }
 
 const PREFS_KEY = 'vayuvatavran:prefs:v2';
+
+function getTodayIstDate(): string {
+  return new Date(Date.now() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
 
 // Start with zero pre-checked habits or fake trips until the family logs real actions.
 const DEFAULT_PREFS: StoredPrefs = {
@@ -21,6 +26,7 @@ const DEFAULT_PREFS: StoredPrefs = {
   profile: 'general',
   completedHackIds: [],
   sharedCommuteTrips: 0,
+  habitsDateIst: getTodayIstDate(),
   autoSpeakVoice: true,
 };
 
@@ -36,17 +42,19 @@ function readPrefsSnapshot(): StoredPrefs {
     if (raw === cachedRawPrefs) return cachedParsedPrefs;
     cachedRawPrefs = raw;
     const parsed = JSON.parse(raw) as Partial<StoredPrefs>;
+    const todayIst = getTodayIstDate();
+    const sameDay = parsed.habitsDateIst === todayIst;
     cachedParsedPrefs = {
       theme: parsed.theme === 'dark' ? 'dark' : 'light',
       language: parsed.language === 'hi' ? 'hi' : 'en',
       profile: parsed.profile ?? 'general',
-      completedHackIds: Array.isArray(parsed.completedHackIds)
-        ? parsed.completedHackIds
-        : [],
+      completedHackIds:
+        sameDay && Array.isArray(parsed.completedHackIds) ? parsed.completedHackIds : [],
       sharedCommuteTrips:
-        typeof parsed.sharedCommuteTrips === 'number'
+        sameDay && typeof parsed.sharedCommuteTrips === 'number'
           ? Math.max(0, parsed.sharedCommuteTrips)
           : 0,
+      habitsDateIst: todayIst,
       autoSpeakVoice:
         typeof parsed.autoSpeakVoice === 'boolean' ? parsed.autoSpeakVoice : true,
     };
@@ -67,7 +75,10 @@ function subscribePrefs(cb: () => void): () => void {
 
 /** Updates persisted user preferences and notifies all subscribed components. */
 function updateStoredPrefs(updater: (prev: StoredPrefs) => StoredPrefs): void {
-  const next = updater(readPrefsSnapshot());
+  const next: StoredPrefs = {
+    ...updater(readPrefsSnapshot()),
+    habitsDateIst: getTodayIstDate(),
+  };
   try {
     const serialized = JSON.stringify(next);
     cachedRawPrefs = serialized;

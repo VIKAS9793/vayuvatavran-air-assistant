@@ -175,18 +175,28 @@ export function calculateHouseholdImpact(
       commuteCo2SavedKg,
       hasReliableInputs: false,
       assumptions: [
-        'Exposure estimate unavailable because current PM2.5 or forecast window data is missing.',
-        'Commute estimate assumes one 12 km shared or public-transit substitution avoids about 1.68 kg CO2e.',
+        'Exposure estimate is unavailable because current PM2.5 or forecast window data is incomplete or stale.',
+        'Commute CO2e avoided assumes replacing a 12 km solo petrol car trip (~140 g CO2e/km) with public or shared transit (net estimate ~1.68 kg CO2e). Two-wheelers emit substantially less per km.',
+      ],
+      hindiAssumptions: [
+        'ताजा PM2.5 या पूर्वानुमान डेटा अधूरा या पुराना होने के कारण संपर्क कमी का अनुमान उपलब्ध नहीं है।',
+        'यात्रा CO2e बचत अनुमान 12 km अकेली पेट्रोल कार (~140 g/km) की जगह मेट्रो/साझा वाहन पर आधारित है (~1.68 kg CO2e)। दुपहिया वाहन में उत्सर्जन कम होता है।',
       ],
     };
   }
 
+  const normalizedActions = Math.min(4, Math.max(0, completedActionsCount));
   const pm25 = Math.max(5, assessment.pollutants.pm25 ?? 5);
-  const windowSavingsFraction = Math.max(0.12, (assessment.bestWindow?.exposureReductionPct ?? 0) / 100);
-  const activityReductionUg = completedActionsCount > 0 ? 1.5 * pm25 * windowSavingsFraction : 0;
+  const windowSavingsFraction = Math.max(
+    0,
+    (assessment.bestWindow?.exposureReductionPct ?? 0) / 100
+  );
+  const outdoorShiftShare = normalizedActions === 0 ? 0 : Math.min(1, normalizedActions / 2);
+  const activityReductionUg = 1.5 * pm25 * windowSavingsFraction * outdoorShiftShare;
   const isSensitive = profile === 'kids' || profile === 'elderly' || profile === 'asthma';
   const indoorHours = isSensitive ? 10 : 8;
-  const indoorMitigationUg = completedActionsCount >= 2 ? 0.45 * indoorHours * pm25 * (0.68 - 0.42) : 0;
+  const indoorProgressShare = normalizedActions / 4;
+  const indoorMitigationUg = 0.45 * indoorHours * pm25 * (0.68 - 0.42) * indoorProgressShare;
   const totalUgSaved = Math.round(activityReductionUg + indoorMitigationUg);
   const baselineDailyDoseUg = Math.max(1, 10.8 * pm25 * 0.68 + 1.5 * pm25);
 
@@ -196,9 +206,14 @@ export function calculateHouseholdImpact(
     commuteCo2SavedKg,
     hasReliableInputs: true,
     assumptions: [
-      'Active outdoor breathing takes in about 3x more air per hour than resting indoors.',
-      'Closing windows during haze, wet-mopping, and running kitchen exhaust are modeled as lowering indoor dust entry.',
-      'Taking Metro, bus, or carpool instead of a solo 12 km trip is modeled as avoiding about 1.68 kg CO2e per ride.',
+      'Calculated estimate (not measured personal dose): compares an active 1-hour outdoor block (~1.5 m3 air breathed) shifted to the cleanest 3-hour forecast window.',
+      'Indoor actions (closing hazy outer windows, damp mopping, kitchen exhaust) scale proportionally across 4 daily steps assuming an adult indoor ventilation rate of ~0.45 m3/h and modelled I/O drop from 0.68 to 0.42.',
+      'Commute CO2e avoided (1.68 kg/trip) models replacing a 12 km solo petrol car trip (~140 g CO2e/km); transit emissions vary by route and vehicle type.',
+    ],
+    hindiAssumptions: [
+      'गणना आधारित अनुमान (प्रत्यक्ष मेडिकल माप नहीं): 1 घंटे की बाहरी गतिविधि (~1.5 m3 सांस) को दिन के सबसे साफ 3-घंटे के पूर्वानुमान समय में बदलने पर आधारित।',
+      'घर के 4 सुरक्षा कदमों (खिड़की प्रबंधन, गीला पोंछा, रसोई एग्जॉस्ट, व्यायाम समय) पर 0.45 m3/घंटा वयस्क सांस दर और 0.68 से 0.42 इनडोर-आउटडोर अनुपात से आनुपातिक अनुमान।',
+      'यात्रा CO2e बचत (~1.68 kg/यात्रा) 12 km अकेली पेट्रोल कार की जगह मेट्रो/बस या कारपूल मानकर जोड़ी गई है; असल बचत वाहन के अनुसार अलग हो सकती है।',
     ],
   };
 }
@@ -209,7 +224,11 @@ export function buildPersonalizedTriage(
   profile: HouseholdProfileId
 ): readonly ActionTriageItem[] {
   const { cpcb } = assessment;
-  const bestWindow = assessment.provenance?.freshness === 'fresh' ? assessment.bestWindow : null;
+  const isVeryHighSmog = cpcb.aqi >= 301;
+  const bestWindow =
+    assessment.provenance?.freshness === 'fresh' && !isVeryHighSmog
+      ? assessment.bestWindow
+      : null;
   const isHighSmog = cpcb.aqi >= 201;
   const isModerate = cpcb.aqi >= 101 && cpcb.aqi < 201;
   const outdoorBuilders: Record<HouseholdProfileId, () => OutdoorTriageCopy> = {
@@ -220,13 +239,25 @@ export function buildPersonalizedTriage(
     general: () => getGeneralTriage(assessment, isHighSmog, isModerate),
   };
   const outdoor = outdoorBuilders[profile]();
-  let homeTitle = 'Damp mop and wait for a reliable window before airing rooms';
-  let homeHindiTitle = 'खाना बनाते समय एग्जॉस्ट चलाएं; विश्वसनीय समय मिलने तक खिड़कियां बंद रखें';
-  if (isHighSmog) {
-    homeTitle = 'Run kitchen exhaust; wait for a reliable window to air rooms';
+  let homeTitle = 'Keep outer windows shut during haze; damp mop settled dust';
+  let homeHindiTitle = 'बाहरी धुंध में खिड़कियां बंद रखें; रसोई एग्जॉस्ट और गीला पोंछा अपनाएं';
+  if (isVeryHighSmog) {
+    homeTitle = 'Keep windows sealed; run kitchen exhaust & damp-mop indoors';
+    homeHindiTitle = 'खिड़कियां बंद रखें; रसोई एग्जॉस्ट चलाएं और गीला पोंछा लगाएं';
+  } else if (isHighSmog) {
+    homeTitle = 'Keep outer windows closed; run kitchen exhaust & damp mop';
   } else if (bestWindow) {
     homeTitle = `Open windows ${bestWindow.startHourLabel}-${bestWindow.endHourLabel}; damp mop`;
     homeHindiTitle = `खाना बनाते समय एग्जॉस्ट चलाएं; ${bestWindow.startHourLabel} पर खिड़की खोलें`;
+  }
+  let impactBadge = 'Forecast unavailable';
+  let hindiImpactBadge = 'पूर्वानुमान उपलब्ध नहीं';
+  if (bestWindow) {
+    impactBadge = `${bestWindow.exposureReductionPct}% cleaner timing estimate`;
+    hindiImpactBadge = `${bestWindow.exposureReductionPct}% साफ समय का अनुमान`;
+  } else if (isVeryHighSmog) {
+    impactBadge = 'Stay indoors';
+    hindiImpactBadge = 'घर के अंदर रहें';
   }
   return [
     {
@@ -236,8 +267,8 @@ export function buildPersonalizedTriage(
       hindiTitle: outdoor.hi,
       summary: outdoor.summary,
       hindiSummary: outdoor.hindiSummary,
-      impactBadge: bestWindow ? `${bestWindow.exposureReductionPct}% cleaner timing estimate` : 'Forecast unavailable',
-      hindiImpactBadge: bestWindow ? `${bestWindow.exposureReductionPct}% साफ समय का अनुमान` : 'पूर्वानुमान उपलब्ध नहीं',
+      impactBadge,
+      hindiImpactBadge,
       tone: 'tertiary',
     },
     {
@@ -245,10 +276,10 @@ export function buildPersonalizedTriage(
       category: 'commute',
       title: isHighSmog ? 'Combine errands; take Metro or shared ride' : 'Pick Metro, bus, or carpool for longer rides',
       hindiTitle: isHighSmog ? 'अनावश्यक वाहन यात्रा रोकें; मेट्रो या शेयर राइड चुनें' : 'सार्वजनिक या साझा परिवहन चुनें',
-      summary: 'Swapping one 12 km solo drive for Metro or bus is modeled as avoiding about 1.68 kg CO2e and cuts roadside smoke.',
-      hindiSummary: '12 km की अकेली कार या बाइक यात्रा की जगह मेट्रो या बस लेने से लगभग 1.68 kg CO2e बचने का अनुमान है।',
-      impactBadge: '1.68 kg CO2e / trip estimate',
-      hindiImpactBadge: '1.68 kg CO2e / यात्रा का अनुमान',
+      summary: 'Swapping a 12 km solo petrol car drive for Metro or carpool is estimated to avoid ~1.68 kg CO2e and reduce curbside exhaust exposure.',
+      hindiSummary: '12 km की अकेली पेट्रोल कार यात्रा की जगह मेट्रो या बस चुनने से ~1.68 kg CO2e उत्सर्जन कम होने का अनुमान है।',
+      impactBadge: '~1.68 kg CO2e estimate',
+      hindiImpactBadge: '~1.68 kg CO2e अनुमान',
       tone: 'primary',
     },
     {
@@ -256,10 +287,10 @@ export function buildPersonalizedTriage(
       category: 'home',
       title: homeTitle,
       hindiTitle: homeHindiTitle,
-      summary: 'Skip incense smoke indoors and use a damp mop instead of a dry broom so settled dust is less likely to become airborne.',
+      summary: 'Avoid indoor incense smoke and use a damp mop instead of a dry broom so settled floor dust stays out of breathing air.',
       hindiSummary: 'घर के अंदर अगरबत्ती या धूप से बचें और सूखे झाड़ू की जगह गीले पोंछे से सफाई करें।',
-      impactBadge: 'Indoor dust estimate explained below',
-      hindiImpactBadge: 'घरेलू धूल का अनुमान नीचे समझाया गया है',
+      impactBadge: 'How estimated below',
+      hindiImpactBadge: 'गणना का तरीका नीचे देखें',
       tone: 'secondary',
     },
   ];

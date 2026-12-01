@@ -25,6 +25,10 @@ export function HouseholdImpactSummary({
   language,
 }: HouseholdImpactSummaryProps): React.ReactElement {
   const msgs = getMessages(language);
+  const localizedAssumptions =
+    language === 'hi' && impact.hindiAssumptions
+      ? impact.hindiAssumptions
+      : impact.assumptions;
 
   return (
     <div className="m3e-today-summary flex flex-col gap-4">
@@ -36,12 +40,14 @@ export function HouseholdImpactSummary({
           </div>
 
           <p className="m3e-supporting text-[var(--md-sys-color-on-surface-variant)]">
-            {msgs.today.howHelpsBody({
-              dominantLabel: assessment.cpcb.dominantLabel,
-              aqi: assessment.cpcb.aqi,
-              exposurePct: impact.exposureReductionPct,
-              co2Kg: impact.commuteCo2SavedKg,
-            })}
+            {impact.hasReliableInputs
+              ? msgs.today.howHelpsBody({
+                  dominantLabel: assessment.cpcb.dominantLabel,
+                  aqi: assessment.cpcb.aqi,
+                  exposurePct: impact.exposureReductionPct,
+                  co2Kg: impact.commuteCo2SavedKg,
+                })
+              : msgs.today.unavailableEstimate}
           </p>
 
           <ExpandableCard
@@ -59,7 +65,7 @@ export function HouseholdImpactSummary({
           >
             <ul className="space-y-2 m3e-meta text-[var(--md-sys-color-on-surface-variant)] list-disc pl-4">
               <li>{assessment.dataSourceLabel}</li>
-              {impact.assumptions.map((a) => (
+              {localizedAssumptions.map((a) => (
                 <li key={a}>{a}</li>
               ))}
             </ul>

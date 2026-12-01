@@ -179,7 +179,17 @@ export function workspaceReducer(
   }
 }
 
-export type AssistantStatus = 'idle' | 'synthesizing' | 'ready' | 'fallback_deterministic' | 'error';
+export type AssistantStatus =
+  | 'idle'
+  | 'synthesizing'
+  | 'ready'
+  | 'fallback_deterministic'
+  | 'rate_limited'
+  | 'network_error'
+  | 'provider_error'
+  | 'error';
+
+export type AssistantFailureCategory = 'rate_limited' | 'network_error' | 'provider_error' | 'error';
 
 export interface AssistantTurn {
   readonly id: string;
@@ -194,12 +204,18 @@ export interface AssistantMachineState {
   readonly activeShape: M3ShapeName;
   readonly synthesizingVoice: boolean;
   readonly errorMessage: string | null;
+  readonly retryAfterSeconds?: number;
 }
 
 export type AssistantEvent =
   | { type: 'SUBMIT_QUESTION'; isVoice?: boolean }
   | { type: 'RESPONSE_SUCCESS'; turn: AssistantTurn }
-  | { type: 'RESPONSE_ERROR'; message: string }
+  | {
+      type: 'RESPONSE_ERROR';
+      message: string;
+      category?: AssistantFailureCategory;
+      retryAfterSeconds?: number;
+    }
   | { type: 'CLEAR_HISTORY' };
 
 export const INITIAL_ASSISTANT_STATE: AssistantMachineState = {
@@ -238,10 +254,11 @@ export function assistantReducer(
     case 'RESPONSE_ERROR':
       return {
         ...state,
-        status: 'error',
+        status: event.category ?? 'error',
         activeShape: 'Slanted',
         synthesizingVoice: false,
         errorMessage: event.message,
+        retryAfterSeconds: event.retryAfterSeconds,
       };
     case 'CLEAR_HISTORY':
       return INITIAL_ASSISTANT_STATE;

@@ -31,6 +31,7 @@ const eslintConfig = defineConfig([
       'src/components/vayuvatavran/skylines/**/*.tsx',
       'src/i18n/**/*.ts',
       'src/__tests__/**/*.test.ts',
+      'src/__tests__/**/*.test.tsx',
     ],
     rules: {
       'max-lines-per-function': 'off',

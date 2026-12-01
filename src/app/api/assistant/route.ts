@@ -4,6 +4,8 @@ import { SERVER_CONFIG } from '@/config/server';
 import { fetchAirQualityAssessment } from '@/services/openMeteo';
 import { generateAssistantAdvice, isValidAudioPayload } from '@/services/geminiAssistant';
 import { isTrustedOrigin } from '@/utils/security';
+import { checkRateLimit, extractTrustedClientKey } from '@/utils/rateLimiter';
+import { recordRouteTelemetry } from '@/utils/metrics';
 import { logServerError } from '@/utils/logger';
 import { isWithinIndiaBounds } from '@/data/indianCities';
 import { ALLOWED_AUDIO_MIMES, CITY_LANDMARK_KEYS, type CityLocation } from '@/types/airQuality';
@@ -17,7 +19,7 @@ const audioPayloadSchema = z.object({
     .min(120)
     .max(520_000)
     .regex(/^[A-Za-z0-9+/=]+$/),
-  durationMs: z.number().min(300).max(20_000).optional(),
+  durationMs: z.number().min(300).max(15_000).optional(),
 });
 
 const cityPayloadSchema = z.object({
@@ -42,34 +44,6 @@ export const assistantPayloadSchema = z
   .refine((data) => Boolean(data.question?.trim()) || Boolean(data.audio), {
     message: 'Please provide a text question or voice recording.',
   });
-
-const requestLog = new Map<string, number[]>();
-
-function getRateLimitHeaders(remaining: number): Record<string, string> {
-  return {
-    'X-RateLimit-Limit': String(SERVER_CONFIG.assistantRateMaxRequests),
-    'X-RateLimit-Remaining': String(Math.max(0, remaining)),
-  };
-}
-
-function isRateLimited(clientKey: string): { limited: boolean; remaining: number } {
-  const now = Date.now();
-  if (!requestLog.has(clientKey) && requestLog.size >= SERVER_CONFIG.assistantMaxRateTrackedClients) {
-    const oldest = requestLog.keys().next().value;
-    if (oldest !== undefined) requestLog.delete(oldest);
-  }
-
-  const recent = (requestLog.get(clientKey) ?? []).filter(
-    (timestamp) => now - timestamp < SERVER_CONFIG.assistantRateWindowMs
-  );
-  if (recent.length >= SERVER_CONFIG.assistantRateMaxRequests) {
-    requestLog.set(clientKey, recent);
-    return { limited: true, remaining: 0 };
-  }
-  recent.push(now);
-  requestLog.set(clientKey, recent);
-  return { limited: false, remaining: SERVER_CONFIG.assistantRateMaxRequests - recent.length };
-}
 
 async function readBoundedJsonBody(request: Request): Promise<
   | { ok: true; data: unknown }
@@ -107,24 +81,46 @@ function isValidCityLocation(city: CityLocation): boolean {
  * authoritative air-quality telemetry is fetched again on the server before prompting AI.
  */
 export async function POST(request: Request): Promise<NextResponse> {
+  const startedAt = Date.now();
   if (!isTrustedOrigin(request)) {
+    recordRouteTelemetry({
+      route: 'assistant',
+      status: 403,
+      durationMs: Date.now() - startedAt,
+      outcome: 'untrusted_origin',
+    });
     return NextResponse.json(
       { error: 'Cross-origin assistant requests are not permitted.' },
       { status: 403 }
     );
   }
 
-  const forwarded = request.headers.get('x-forwarded-for') ?? 'local';
-  const clientIp = forwarded.split(',')[0]?.trim() || 'local';
-  const rate = isRateLimited(clientIp);
+  const clientKey = extractTrustedClientKey(request);
+  const rate = await checkRateLimit({
+    namespace: 'assistant',
+    clientKey,
+    windowMs: SERVER_CONFIG.assistantRateWindowMs,
+    maxRequests: SERVER_CONFIG.assistantRateMaxRequests,
+  });
   if (rate.limited) {
+    const retryAfterSeconds = Math.max(1, Math.ceil((rate.resetAtMs - Date.now()) / 1000));
+    recordRouteTelemetry({
+      route: 'assistant',
+      status: 429,
+      durationMs: Date.now() - startedAt,
+      outcome: 'rate_limited',
+    });
     return NextResponse.json(
-      { error: 'Rate limit reached. Please wait before asking again.' },
+      {
+        error: 'Rate limit reached. Please wait before asking again.',
+        category: 'rate_limited',
+        retryAfterSeconds,
+      },
       {
         status: 429,
         headers: {
-          ...getRateLimitHeaders(0),
-          'Retry-After': String(Math.ceil(SERVER_CONFIG.assistantRateWindowMs / 1000)),
+          ...rate.headers,
+          'Retry-After': String(retryAfterSeconds),
           'Cache-Control': 'no-store',
         },
       }
@@ -133,23 +129,35 @@ export async function POST(request: Request): Promise<NextResponse> {
 
   const bodyResult = await readBoundedJsonBody(request);
   if (!bodyResult.ok) {
-    return NextResponse.json({ error: bodyResult.error }, { status: bodyResult.status });
+    recordRouteTelemetry({
+      route: 'assistant',
+      status: bodyResult.status,
+      durationMs: Date.now() - startedAt,
+      outcome: 'bad_json_body',
+    });
+    return NextResponse.json({ error: bodyResult.error }, { status: bodyResult.status, headers: rate.headers });
   }
 
   const parsed = assistantPayloadSchema.safeParse(bodyResult.data);
   if (!parsed.success) {
-    return NextResponse.json({ error: 'Invalid assistant request payload.' }, { status: 400 });
+    recordRouteTelemetry({
+      route: 'assistant',
+      status: 400,
+      durationMs: Date.now() - startedAt,
+      outcome: 'schema_invalid',
+    });
+    return NextResponse.json({ error: 'Invalid assistant request payload.' }, { status: 400, headers: rate.headers });
   }
 
   const city = parsed.data.city as CityLocation;
   if (!isValidCityLocation(city)) {
-    return NextResponse.json({ error: 'Assistant location must be within India.' }, { status: 422 });
+    return NextResponse.json({ error: 'Assistant location must be within India.' }, { status: 422, headers: rate.headers });
   }
 
   if (parsed.data.audio && !isValidAudioPayload(parsed.data.audio)) {
     return NextResponse.json(
       { error: 'Recorded audio exceeded the configured size limit or used an unsupported format.' },
-      { status: 400 }
+      { status: 400, headers: rate.headers }
     );
   }
 
@@ -162,19 +170,35 @@ export async function POST(request: Request): Promise<NextResponse> {
       language: parsed.data.language,
       assessment,
     });
+    recordRouteTelemetry({
+      route: 'assistant',
+      status: 200,
+      durationMs: Date.now() - startedAt,
+      outcome: result.mode,
+      isFallback: result.mode === 'deterministic_fallback',
+    });
     return NextResponse.json(result, {
       headers: {
-        ...getRateLimitHeaders(rate.remaining),
+        ...rate.headers,
         'Cache-Control': 'no-store',
       },
     });
   } catch (err) {
     logServerError('assistant/route', err);
+    recordRouteTelemetry({
+      route: 'assistant',
+      status: 503,
+      durationMs: Date.now() - startedAt,
+      outcome: 'upstream_unavailable',
+    });
     return NextResponse.json(
-      { error: 'Air-quality data is temporarily unavailable. Please retry shortly.' },
+      {
+        error: 'Air-quality data is temporarily unavailable. Please retry shortly.',
+        category: 'provider_error',
+      },
       {
         status: 503,
-        headers: { ...getRateLimitHeaders(rate.remaining), 'Cache-Control': 'no-store' },
+        headers: { ...rate.headers, 'Cache-Control': 'no-store' },
       }
     );
   }

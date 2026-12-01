@@ -24,10 +24,15 @@ export function Toast({ message, onDismiss }: ToastProps): React.ReactElement | 
     <div
       role="status"
       aria-live="polite"
-      className="fixed bottom-24 md:bottom-7 left-1/2 -translate-x-1/2 z-50 pointer-events-auto"
+      className="fixed bottom-[calc(6rem+env(safe-area-inset-bottom))] md:bottom-7 left-1/2 -translate-x-1/2 z-50 pointer-events-auto"
     >
       <div className="m3e-toast-enter inline-flex items-center gap-2.5 px-5 py-3 rounded-full bg-[var(--md-sys-color-on-surface)] text-[var(--md-sys-color-surface)] shadow-xl text-sm font-medium">
-        <M3Icon name="check_circle" filled size={20} className="text-[var(--md-sys-color-success)]" />
+        <M3Icon
+          name="check_circle"
+          filled
+          size={20}
+          className="text-[var(--md-sys-color-inverse-success)] shrink-0"
+        />
         <span>{message}</span>
       </div>
     </div>

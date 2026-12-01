@@ -4,12 +4,14 @@ import React from 'react';
 import { getMessages } from '@/i18n/messages';
 import type { AirQualityAssessment, LanguageCode } from '@/types/airQuality';
 import { BottomSheet } from '@/components/m3e/Overlays';
+import { DataSourceStatus } from '@/components/m3e/DataSourceStatus';
 
 interface PollutantBreakdownSheetProps {
   readonly open: boolean;
   readonly onClose: () => void;
   readonly assessment: AirQualityAssessment | null;
   readonly language: LanguageCode;
+  readonly onRefresh?: () => void;
 }
 
 /**
@@ -20,6 +22,7 @@ export function PollutantBreakdownSheet({
   onClose,
   assessment,
   language,
+  onRefresh,
 }: PollutantBreakdownSheetProps): React.ReactElement {
   const msgs = getMessages(language);
 
@@ -52,6 +55,12 @@ export function PollutantBreakdownSheet({
           <p className="m3e-supporting text-[var(--md-sys-color-on-surface-variant)]">
             {msgs.sheets.whyExplainer}
           </p>
+          <DataSourceStatus
+            provenance={assessment.provenance}
+            dataSourceLabel={assessment.dataSourceLabel}
+            language={language}
+            onRefresh={onRefresh}
+          />
         </div>
       ) : null}
     </BottomSheet>

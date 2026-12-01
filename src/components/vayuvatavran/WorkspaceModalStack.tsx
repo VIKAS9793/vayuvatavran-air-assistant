@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import dynamic from 'next/dynamic';
 import type {
   AirQualityAssessment,
   CityLocation,
@@ -8,10 +9,26 @@ import type {
   VoiceAudioPayload,
 } from '@/types/airQuality';
 import type { ActiveSheet, AssistantTurn } from '@/machines/appStateMachine';
-import { CitySelectorSheet } from '@/components/vayuvatavran/CitySelectorSheet';
-import { PollutantBreakdownSheet } from '@/components/vayuvatavran/PollutantBreakdownSheet';
-import { IntroVideoSheet } from '@/components/vayuvatavran/IntroVideoSheet';
-import { VoiceQuerySheet } from '@/components/vayuvatavran/VoiceQuerySheet';
+
+const CitySelectorSheet = dynamic(
+  () => import('@/components/vayuvatavran/CitySelectorSheet').then((m) => m.CitySelectorSheet),
+  { loading: () => null }
+);
+const PollutantBreakdownSheet = dynamic(
+  () =>
+    import('@/components/vayuvatavran/PollutantBreakdownSheet').then(
+      (m) => m.PollutantBreakdownSheet
+    ),
+  { loading: () => null }
+);
+const IntroVideoSheet = dynamic(
+  () => import('@/components/vayuvatavran/IntroVideoSheet').then((m) => m.IntroVideoSheet),
+  { loading: () => null }
+);
+const VoiceQuerySheet = dynamic(
+  () => import('@/components/vayuvatavran/VoiceQuerySheet').then((m) => m.VoiceQuerySheet),
+  { loading: () => null }
+);
 
 interface WorkspaceModalStackProps {
   readonly activeSheet: ActiveSheet;
@@ -24,6 +41,7 @@ interface WorkspaceModalStackProps {
   readonly searchingCities: boolean;
   readonly searchResults: readonly CityLocation[];
   readonly onSelectCity: (city: CityLocation) => void;
+  readonly onRefreshTelemetry?: () => void;
   readonly videoId: string;
   readonly autoSpeakVoice: boolean;
   readonly onToggleAutoSpeak: () => void;
@@ -32,7 +50,7 @@ interface WorkspaceModalStackProps {
 }
 
 /**
- * Isolated modal sheet stack hosting city search, pollutant breakdown, walkthrough
+ * Dynamically loaded modal sheet stack hosting city search, pollutant breakdown,
  * demo video, and voice query overlays.
  */
 export function WorkspaceModalStack({
@@ -46,6 +64,7 @@ export function WorkspaceModalStack({
   searchingCities,
   searchResults,
   onSelectCity,
+  onRefreshTelemetry,
   videoId,
   autoSpeakVoice,
   onToggleAutoSpeak,
@@ -54,42 +73,51 @@ export function WorkspaceModalStack({
 }: WorkspaceModalStackProps): React.ReactElement {
   return (
     <>
-      <CitySelectorSheet
-        open={activeSheet === 'city'}
-        onClose={onCloseSheet}
-        language={language}
-        activeCity={activeCity}
-        cityQuery={cityQuery}
-        onCityQueryChange={onCityQueryChange}
-        searchingCities={searchingCities}
-        searchResults={searchResults}
-        onSelectCity={onSelectCity}
-      />
+      {activeSheet === 'city' ? (
+        <CitySelectorSheet
+          open
+          onClose={onCloseSheet}
+          language={language}
+          activeCity={activeCity}
+          cityQuery={cityQuery}
+          onCityQueryChange={onCityQueryChange}
+          searchingCities={searchingCities}
+          searchResults={searchResults}
+          onSelectCity={onSelectCity}
+        />
+      ) : null}
 
-      <PollutantBreakdownSheet
-        open={activeSheet === 'why'}
-        onClose={onCloseSheet}
-        assessment={assessment}
-        language={language}
-      />
+      {activeSheet === 'why' ? (
+        <PollutantBreakdownSheet
+          open
+          onClose={onCloseSheet}
+          assessment={assessment}
+          language={language}
+          onRefresh={onRefreshTelemetry}
+        />
+      ) : null}
 
-      <IntroVideoSheet
-        open={activeSheet === 'video'}
-        onClose={onCloseSheet}
-        videoId={videoId}
-        language={language}
-      />
+      {activeSheet === 'video' ? (
+        <IntroVideoSheet
+          open
+          onClose={onCloseSheet}
+          videoId={videoId}
+          language={language}
+        />
+      ) : null}
 
-      <VoiceQuerySheet
-        open={activeSheet === 'voice'}
-        onClose={onCloseSheet}
-        assessment={assessment}
-        language={language}
-        autoSpeak={autoSpeakVoice}
-        onToggleAutoSpeak={onToggleAutoSpeak}
-        onSubmitAudio={onSubmitAudio}
-        onSubmitSuggestedText={onSubmitSuggestedText}
-      />
+      {activeSheet === 'voice' ? (
+        <VoiceQuerySheet
+          open
+          onClose={onCloseSheet}
+          assessment={assessment}
+          language={language}
+          autoSpeak={autoSpeakVoice}
+          onToggleAutoSpeak={onToggleAutoSpeak}
+          onSubmitAudio={onSubmitAudio}
+          onSubmitSuggestedText={onSubmitSuggestedText}
+        />
+      ) : null}
     </>
   );
 }

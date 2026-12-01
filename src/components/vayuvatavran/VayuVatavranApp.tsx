@@ -41,6 +41,34 @@ interface AppViewportProps {
   readonly onSelectTab: (tab: NavTab) => void;
 }
 
+function resolveDisplayCityName(
+  city: AirQualityAssessment['city'],
+  language: ReturnType<typeof useStoredPreferences>['prefs']['language']
+): string {
+  return language === 'hi' ? city.hindiName : city.name;
+}
+
+function buildAppRightPanel(
+  uiState: ReturnType<typeof uiNavigationReducer>,
+  prefs: ReturnType<typeof useStoredPreferences>['prefs'],
+  ws: ReturnType<typeof useAirQualityWorkspace>,
+  actions: ReturnType<typeof useWorkspaceActions>
+): React.ReactNode {
+  if (uiState.activeTab === 'companion') return undefined;
+  return (
+    <CompanionView
+      compact
+      state={ws.assistant}
+      assessment={ws.workspace.assessment}
+      language={prefs.language}
+      onSubmitQuestion={(q) => actions.handleAskQuestion(q)}
+      onSubmitVoice={(audio) => actions.handleAskVoice(audio, true)}
+      onClearChat={actions.handleClearChat}
+      onCopyText={actions.handleCopyText}
+    />
+  );
+}
+
 function AppViewport({
   uiState,
   dispatchUi,
@@ -51,28 +79,19 @@ function AppViewport({
   toastMessage,
   onDismissToast,
   onSelectTab,
-}: AppViewportProps): React.ReactElement {
+  onRefreshTelemetry,
+}: AppViewportProps & { readonly onRefreshTelemetry: () => void }): React.ReactElement {
   const msgs = getMessages(prefs.language);
   const activeCity = ws.workspace.assessment?.city ?? DEFAULT_CITY;
+  const activeCityName = resolveDisplayCityName(activeCity, prefs.language);
+  const needsErrorRetry = ws.workspace.status === 'error' && !ws.workspace.assessment;
+  const retryCity = needsErrorRetry ? resolveFallbackCity() : activeCity;
+  const retryCityName = resolveDisplayCityName(retryCity, prefs.language);
   const familyWhatsAppHref = ws.workspace.assessment
     ? buildWhatsAppShareUrl(
         buildFamilyAdvisoryText(ws.workspace.assessment, prefs.profile, prefs.language)
       )
     : 'https://wa.me/';
-
-  const rightPanel =
-    uiState.activeTab !== 'companion' ? (
-      <CompanionView
-        compact
-        state={ws.assistant}
-        assessment={ws.workspace.assessment}
-        language={prefs.language}
-        onSubmitQuestion={(q) => void actions.handleAskQuestion(q)}
-        onSubmitVoice={(audio) => actions.handleAskVoice(audio, true)}
-        onClearChat={actions.handleClearChat}
-        onCopyText={actions.handleCopyText}
-      />
-    ) : undefined;
 
   return (
     <>
@@ -100,15 +119,19 @@ function AppViewport({
         isLocating={ws.workspace.status === 'locating_city'}
         updatedAtLabel={ws.workspace.assessment?.updatedAtLabel ?? 'Live'}
         sourceLabel={ws.workspace.assessment?.dataSourceLabel ?? msgs.nav.defaultSourceLabel}
+        provenance={ws.workspace.assessment?.provenance}
+        onRefreshTelemetry={onRefreshTelemetry}
+        isModalOpen={uiState.activeSheet !== 'none'}
         introVideoId={INTRO_VIDEO_ID}
         onOpenVideoGuide={() => dispatchUi({ type: 'OPEN_SHEET', sheet: 'video' })}
-        rightPanel={rightPanel}
+        rightPanel={buildAppRightPanel(uiState, prefs, ws, actions)}
       >
-        {ws.workspace.status === 'error' && !ws.workspace.assessment ? (
+        {needsErrorRetry ? (
           <WorkspaceErrorCard
             language={prefs.language}
+            cityName={retryCityName}
             errorMessage={ws.workspace.errorMessage}
-            onRetry={() => void ws.loadCityTelemetry(resolveFallbackCity(), true, 'restore')}
+            onRetry={() => void ws.loadCityTelemetry(retryCity, true, 'restore')}
           />
         ) : null}
 
@@ -134,7 +157,8 @@ function AppViewport({
           onOpenVideoGuide={() => dispatchUi({ type: 'OPEN_SHEET', sheet: 'video' })}
           onCopyAdvisory={actions.handleCopyAdvisory}
           onCopyText={actions.handleCopyText}
-          onAskQuestion={(q) => void actions.handleAskQuestion(q)}
+          onRefreshTelemetry={onRefreshTelemetry}
+          onAskQuestion={(q) => actions.handleAskQuestion(q)}
           onSubmitVoice={(audio) => actions.handleAskVoice(audio)}
           onClearChat={actions.handleClearChat}
           onToggleHack={actions.handleToggleHack}
@@ -160,6 +184,7 @@ function AppViewport({
         searchingCities={ws.searchingCities}
         searchResults={ws.visibleSearchResults}
         onSelectCity={(city) => void ws.loadCityTelemetry(city, true)}
+        onRefreshTelemetry={onRefreshTelemetry}
         videoId={INTRO_VIDEO_ID}
         autoSpeakVoice={prefs.autoSpeakVoice}
         onToggleAutoSpeak={() =>
@@ -170,6 +195,7 @@ function AppViewport({
           ws.executeAssistantQuery({ question: q, autoSpeakReply: true, stayOnCurrentView: true })
         }
       />
+      <span className="sr-only" data-active-city={activeCityName} />
     </>
   );
 }
@@ -224,6 +250,11 @@ export function VayuVatavranApp({
     [ws]
   );
 
+  const handleRefreshTelemetry = useCallback(() => {
+    const target = ws.workspace.assessment?.city ?? resolveFallbackCity();
+    void ws.loadCityTelemetry(target, true, 'restore');
+  }, [ws]);
+
   const actions = useWorkspaceActions({
     language: prefs.language,
     profile: prefs.profile,
@@ -245,6 +276,7 @@ export function VayuVatavranApp({
       toastMessage={toastMessage}
       onDismissToast={() => setToastMessage(null)}
       onSelectTab={handleSelectTab}
+      onRefreshTelemetry={handleRefreshTelemetry}
     />
   );
 }

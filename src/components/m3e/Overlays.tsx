@@ -47,6 +47,11 @@ export function BottomSheet({
   const panelRef = useRef<HTMLDivElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -55,11 +60,16 @@ export function BottomSheet({
       document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    closeButtonRef.current?.focus();
+
+    const frameId = requestAnimationFrame(() => {
+      if (panelRef.current && !panelRef.current.contains(document.activeElement)) {
+        closeButtonRef.current?.focus();
+      }
+    });
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        onClose();
+        onCloseRef.current();
         return;
       }
       trapDialogFocus(e, panelRef.current);
@@ -67,11 +77,12 @@ export function BottomSheet({
     window.addEventListener('keydown', onKeyDown);
 
     return () => {
+      cancelAnimationFrame(frameId);
       window.removeEventListener('keydown', onKeyDown);
       document.body.style.overflow = prevOverflow;
       previousFocusRef.current?.focus();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 
@@ -81,11 +92,11 @@ export function BottomSheet({
       role="dialog"
       aria-modal="true"
       aria-label={title}
-      onClick={onClose}
+      onClick={() => onCloseRef.current()}
     >
       <div
         ref={panelRef}
-        className="w-full sm:max-w-xl max-h-[88vh] overflow-y-auto rounded-t-[32px] sm:rounded-[32px] bg-[var(--md-sys-color-surface-container-low)] text-[var(--md-sys-color-on-surface)] p-6 sm:p-7 shadow-2xl m3e-sheet-enter"
+        className="w-full sm:max-w-xl max-h-[88vh] overflow-y-auto rounded-t-[32px] sm:rounded-[32px] bg-[var(--md-sys-color-surface-container-low)] text-[var(--md-sys-color-on-surface)] p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:p-7 shadow-2xl m3e-sheet-enter"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="w-10 h-1.5 rounded-full bg-[var(--md-sys-color-outline-variant)] mx-auto mb-5 sm:hidden" />
@@ -101,7 +112,7 @@ export function BottomSheet({
           <button
             ref={closeButtonRef}
             type="button"
-            onClick={onClose}
+            onClick={() => onCloseRef.current()}
             aria-label={closeAriaLabel}
             className="m3e-pressable w-11 h-11 rounded-full bg-[var(--md-sys-color-surface-container-high)] flex items-center justify-center cursor-pointer"
           >
@@ -119,6 +130,7 @@ interface SearchFieldProps {
   readonly onChange: (value: string) => void;
   readonly placeholder: string;
   readonly ariaLabel: string;
+  readonly clearAriaLabel?: string;
 }
 
 export function SearchField({
@@ -126,6 +138,7 @@ export function SearchField({
   onChange,
   placeholder,
   ariaLabel,
+  clearAriaLabel = 'Clear search',
 }: SearchFieldProps): React.ReactElement {
   return (
     <div className="relative flex items-center">
@@ -140,14 +153,14 @@ export function SearchField({
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
         aria-label={ariaLabel}
-        className="w-full min-h-[52px] pl-12 pr-11 rounded-full bg-[var(--md-sys-color-surface-container-high)] text-[var(--md-sys-color-on-surface)] placeholder:text-[var(--md-sys-color-on-surface-variant)] text-base border border-transparent focus:border-[var(--md-sys-color-primary)] focus:outline-none"
+        className="w-full min-h-[52px] pl-12 pr-12 rounded-full bg-[var(--md-sys-color-surface-container-high)] text-[var(--md-sys-color-on-surface)] placeholder:text-[var(--md-sys-color-on-surface-variant)] text-base border-2 border-transparent focus:border-[var(--md-sys-color-primary)]"
       />
       {value ? (
         <button
           type="button"
           onClick={() => onChange('')}
-          aria-label="Clear search"
-          className="absolute right-3 w-8 h-8 rounded-full flex items-center justify-center hover:bg-[var(--md-sys-color-surface-container)] cursor-pointer"
+          aria-label={clearAriaLabel}
+          className="absolute right-1.5 w-11 h-11 rounded-full flex items-center justify-center hover:bg-[var(--md-sys-color-surface-container)] cursor-pointer"
         >
           <X className="w-4 h-4" aria-hidden="true" />
         </button>

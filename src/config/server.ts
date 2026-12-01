@@ -12,7 +12,12 @@ function readModelCascade(): readonly string[] {
 
 export const SERVER_CONFIG = {
   telemetryCacheTtlMs: readPositiveInteger('TELEMETRY_CACHE_TTL_MS', 15 * 60 * 1000),
+  telemetryMaxStaleAgeMs: readPositiveInteger('TELEMETRY_MAX_STALE_AGE_MS', 180 * 60 * 1000),
+  telemetryTimeoutMs: readPositiveInteger('TELEMETRY_TIMEOUT_MS', 8000),
   geocodeCacheTtlMs: readPositiveInteger('GEOCODE_CACHE_TTL_MS', 15 * 60 * 1000),
+  airQualityRateWindowMs: readPositiveInteger('AIR_QUALITY_RATE_WINDOW_MS', 60 * 1000),
+  airQualityRateMaxRequests: readPositiveInteger('AIR_QUALITY_RATE_MAX_REQUESTS', 40),
+  healthRateMaxRequests: readPositiveInteger('HEALTH_RATE_MAX_REQUESTS', 60),
   assistantCacheTtlMs: readPositiveInteger('ASSISTANT_CACHE_TTL_MS', 30 * 60 * 1000),
   assistantMaxResponseCache: readPositiveInteger('ASSISTANT_MAX_RESPONSE_CACHE', 250),
   assistantRateWindowMs: readPositiveInteger('ASSISTANT_RATE_WINDOW_MS', 60 * 1000),
@@ -24,5 +29,7 @@ export const SERVER_CONFIG = {
   assistantRetryCount: Math.min(readPositiveInteger('ASSISTANT_RETRY_COUNT', 1), 2),
   assistantRetryCooldownMs: readPositiveInteger('ASSISTANT_RETRY_COOLDOWN_MS', 45 * 1000),
   assistantAuthCooldownMs: readPositiveInteger('ASSISTANT_AUTH_COOLDOWN_MS', 10 * 60 * 1000),
+  rateLimitRedisUrl: process.env.RATE_LIMIT_REDIS_URL?.trim() ?? '',
+  rateLimitRedisToken: process.env.RATE_LIMIT_REDIS_TOKEN?.trim() ?? '',
   modelCascade: readModelCascade(),
 } as const;

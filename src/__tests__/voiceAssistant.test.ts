@@ -53,8 +53,10 @@ describe('1-Tap Indian Voice Query FSM, Audio Guardrails & Regional Speech', () 
     expect(isLikelySilentClip(2500, 0.03)).toBe(false);
   });
 
-  it('validates decoded byte caps and base64 integrity before sending audio to Gemini', () => {
-    const validBase64 = Buffer.alloc(1024, 1).toString('base64');
+  it('validates decoded byte caps, base64 integrity, and audio magic bytes before sending audio to Gemini', () => {
+    const webmBuf = Buffer.alloc(1024, 1);
+    webmBuf.set([0x1a, 0x45, 0xdf, 0xa3], 0);
+    const validBase64 = webmBuf.toString('base64');
     expect(
       isValidAudioPayload({
         mimeType: 'audio/webm',
@@ -62,6 +64,15 @@ describe('1-Tap Indian Voice Query FSM, Audio Guardrails & Regional Speech', () 
         durationMs: 2200,
       })
     ).toBe(true);
+
+    const spoofedHtmlBase64 = Buffer.from('<html>not real audio payload at all '.repeat(5)).toString('base64');
+    expect(
+      isValidAudioPayload({
+        mimeType: 'audio/webm',
+        dataBase64: spoofedHtmlBase64,
+        durationMs: 2200,
+      })
+    ).toBe(false);
 
     const tooBigBase64 = Buffer.alloc(MAX_AUDIO_DECODED_BYTES + 2048, 2).toString('base64');
     expect(

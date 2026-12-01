@@ -30,6 +30,7 @@ import {
   INITIAL_WORKSPACE_STATE,
   assistantReducer,
   workspaceReducer,
+  type AssistantFailureCategory,
   type AssistantTurn,
   type NavTab,
   type WorkspaceEvent,
@@ -100,6 +101,57 @@ async function fetchCityAssessment(
   return json;
 }
 
+class AssistantClientError extends Error {
+  readonly category: AssistantFailureCategory;
+  readonly retryAfterSeconds?: number;
+
+  constructor(
+    category: AssistantFailureCategory,
+    message: string,
+    retryAfterSeconds?: number
+  ) {
+    super(message);
+    this.category = category;
+    this.retryAfterSeconds = retryAfterSeconds;
+  }
+}
+
+function parseRetryAfterHeader(headerValue: string | null): number | undefined {
+  if (!headerValue) return undefined;
+  const parsed = Number.parseInt(headerValue, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : undefined;
+}
+
+async function parseAssistantErrorResponse(
+  res: Response,
+  language: LanguageCode
+): Promise<AssistantClientError> {
+  const msgs = getMessages(language);
+  const errJson = (await res.json().catch(() => ({}))) as {
+    error?: string;
+    category?: AssistantFailureCategory;
+    retryAfterSeconds?: number;
+  };
+  const retryAfter = errJson.retryAfterSeconds ?? parseRetryAfterHeader(res.headers.get('Retry-After'));
+  if (res.status === 429) {
+    return new AssistantClientError(
+      'rate_limited',
+      msgs.companion.rateLimitedError(retryAfter),
+      retryAfter
+    );
+  }
+  if (res.status >= 500 || errJson.category === 'provider_error') {
+    return new AssistantClientError(
+      'provider_error',
+      errJson.error ?? msgs.companion.providerError
+    );
+  }
+  return new AssistantClientError(
+    errJson.category ?? 'error',
+    errJson.error ?? msgs.companion.providerError
+  );
+}
+
 async function postAssistantQuery(params: {
   readonly question?: string;
   readonly audio?: VoiceAudioPayload;
@@ -107,19 +159,23 @@ async function postAssistantQuery(params: {
   readonly language: LanguageCode;
   readonly city: CityLocation;
 }): Promise<AssistantTurn> {
-  const res = await fetch('/api/assistant', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(params),
-  });
+  const msgs = getMessages(params.language);
+  let res: Response;
+  try {
+    res = await fetch('/api/assistant', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+  } catch {
+    throw new AssistantClientError('network_error', msgs.companion.networkError);
+  }
 
   if (!res.ok) {
-    const errJson = (await res.json().catch(() => ({}))) as { error?: string };
-    throw new Error(errJson.error ?? 'Could not get a response right now. Please try again.');
+    throw await parseAssistantErrorResponse(res, params.language);
   }
 
   const payload = (await res.json()) as AssistantStructuredResponse;
-  const msgs = getMessages(params.language);
   const questionLabel =
     payload.transcript?.trim() ||
     params.question?.trim() ||
@@ -162,12 +218,22 @@ function restoreActiveOrFallback(
   void loadCityTelemetry(resolveFallbackCity(), false, 'boot');
 }
 
-function mapGeoFailureToToast(err: unknown, language: LanguageCode): string {
+function mapGeoFailureToToast(
+  err: unknown,
+  language: LanguageCode,
+  activeCityName?: string
+): string {
   const msgs = getMessages(language);
   const kind = classifyGeolocationFailure(err);
   if (kind === 'unsupported') return msgs.workspace.gpsUnsupportedToast;
-  if (kind === 'denied') return msgs.workspace.gpsDeniedToast;
-  return msgs.workspace.gpsUnavailableToast;
+  if (kind === 'denied') {
+    return activeCityName
+      ? msgs.workspace.gpsDeniedKeepCityToast(activeCityName)
+      : msgs.workspace.gpsDeniedToast;
+  }
+  return activeCityName
+    ? msgs.workspace.gpsUnavailableKeepCityToast(activeCityName)
+    : msgs.workspace.gpsUnavailableToast;
 }
 
 function shouldSkipSilentRedundantGeo(
@@ -227,7 +293,9 @@ async function runIndiaGeolocationFlow(params: IndiaGeolocationFlowParams): Prom
   } catch (err) {
     if (isRequestSuperseded(requestSeq, cityRequestSeqRef, isMountedRef)) return;
     if (mode === 'manual') {
-      onShowToast(mapGeoFailureToToast(err, language));
+      const currentCity = assessmentRef.current?.city ?? resolveFallbackCity();
+      const activeCityName = language === 'hi' ? currentCity.hindiName : currentCity.name;
+      onShowToast(mapGeoFailureToToast(err, language, activeCityName));
       restoreActiveOrFallback(assessmentRef, dispatchWorkspace, loadCityTelemetry);
     }
   }
@@ -318,6 +386,7 @@ async function executeAssistantTurn(params: {
   readonly autoSpeakVoice: boolean;
   readonly assessmentRef: React.RefObject<AirQualityAssessment | null>;
   readonly onSelectTab: (tab: NavTab) => void;
+  readonly onShowToast?: (msg: string) => void;
   readonly dispatchAssistant: React.Dispatch<Parameters<typeof assistantReducer>[1]>;
 }): Promise<AssistantTurn | null> {
   const currentAssessment = params.assessmentRef.current;
@@ -343,17 +412,30 @@ async function executeAssistantTurn(params: {
     params.dispatchAssistant({ type: 'RESPONSE_SUCCESS', turn });
 
     if (params.autoSpeakReply && params.autoSpeakVoice) {
-      speakNowText(
+      const msgs = getMessages(params.language);
+      const notifyTtsFailure = () => params.onShowToast?.(msgs.companion.ttsUnsupportedNotice);
+      const spoken = speakNowText(
         turn.id,
         `${turn.response.answer}. ${turn.response.quickActions.join('. ')}`,
-        turn.response.detectedLanguageCode ?? params.language
+        turn.response.detectedLanguageCode ?? params.language,
+        notifyTtsFailure
       );
+      if (!spoken) {
+        notifyTtsFailure();
+      }
     }
     return turn;
   } catch (err) {
+    const msgs = getMessages(params.language);
+    const category: AssistantFailureCategory =
+      err instanceof AssistantClientError ? err.category : 'network_error';
+    const retryAfterSeconds =
+      err instanceof AssistantClientError ? err.retryAfterSeconds : undefined;
     params.dispatchAssistant({
       type: 'RESPONSE_ERROR',
-      message: err instanceof Error ? err.message : 'Assistant unavailable.',
+      category,
+      retryAfterSeconds,
+      message: err instanceof Error ? err.message : msgs.companion.providerError,
     });
     return null;
   }
@@ -590,6 +672,7 @@ export function useAirQualityWorkspace({
         autoSpeakVoice,
         assessmentRef,
         onSelectTab,
+        onShowToast: onShowToastRef.current,
         dispatchAssistant,
       }),
     [autoSpeakVoice, language, onSelectTab, profile]

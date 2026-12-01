@@ -3,6 +3,7 @@ import {
   type AllowedAudioMime,
   type VoiceAudioPayload,
 } from '@/types/airQuality';
+import { hasValidAudioSignature } from '@/utils/audioValidation';
 
 export const MAX_VOICE_RECORDING_MS = 12_000;
 const MIN_VOICE_RECORDING_MS = 650;
@@ -144,6 +145,20 @@ async function validateAndEncodeBlob(
   const normalizedMime = normalizeAudioMime(blob.type || preferredMime || 'audio/webm');
   if (!normalizedMime) {
     return { ok: false, reason: 'unsupported', message: 'Recorded audio format is not supported.' };
+  }
+
+  if (typeof blob.slice === 'function') {
+    const headerSlice = blob.slice(0, 16);
+    if (typeof headerSlice.arrayBuffer === 'function') {
+      const headerBytes = new Uint8Array(await headerSlice.arrayBuffer());
+      if (headerBytes.length >= 12 && !hasValidAudioSignature(normalizedMime, headerBytes)) {
+        return {
+          ok: false,
+          reason: 'unsupported',
+          message: 'Recorded audio header could not be verified.',
+        };
+      }
+    }
   }
 
   const dataBase64 = await blobToBase64(blob);

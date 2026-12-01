@@ -28,6 +28,7 @@ interface TodayPulseViewProps {
   readonly language: LanguageCode;
   readonly completedActionsCount: number;
   readonly sharedCommuteTrips: number;
+  readonly onRefreshTelemetry?: () => void;
   readonly onAskPrompt: (prompt: string) => void;
   readonly onOpenWhySheet: () => void;
   readonly onOpenVoiceSheet: () => void;
@@ -39,9 +40,17 @@ interface TodayPulseViewProps {
   readonly onOpenVideoGuide?: () => void;
 }
 
+function getPrimaryActionTitle(
+  firstStep: ReturnType<typeof buildPersonalizedTriage>[number] | undefined,
+  language: LanguageCode
+): string | undefined {
+  if (!firstStep) return undefined;
+  return language === 'hi' ? firstStep.hindiTitle : firstStep.title;
+}
+
 /**
- * Primary Today Pulse view uniting live hero telemetry, family profile selection,
- * 24-hour clean-air forecast, 3-step action plan, and parent starter questions.
+ * Action-first Today dashboard prioritizing current AQI verdict, primary recommended action,
+ * household profile selector, 3 supporting precautions, cleaner-air window, and Ask Vayu starters.
  */
 export function TodayPulseView({
   assessment,
@@ -52,6 +61,7 @@ export function TodayPulseView({
   language,
   completedActionsCount,
   sharedCommuteTrips,
+  onRefreshTelemetry,
   onAskPrompt,
   onOpenWhySheet,
   onOpenVoiceSheet,
@@ -74,13 +84,9 @@ export function TodayPulseView({
   );
 
   const triage = assessment ? buildPersonalizedTriage(assessment, profile) : [];
+  const primaryActionTitle = getPrimaryActionTitle(triage[0], language);
   const impact = assessment
-    ? calculateHouseholdImpact(
-        assessment,
-        profile,
-        Math.max(1, completedActionsCount),
-        Math.max(1, sharedCommuteTrips)
-      )
+    ? calculateHouseholdImpact(assessment, profile, completedActionsCount, sharedCommuteTrips)
     : null;
 
   const quickPrompts = getQuickFamilyPrompts(language, 'home');
@@ -92,6 +98,8 @@ export function TodayPulseView({
         activeShape={activeShape}
         isLoading={isLoading}
         language={language}
+        primaryActionTitle={primaryActionTitle}
+        onRefreshTelemetry={onRefreshTelemetry}
         onOpenWhySheet={onOpenWhySheet}
         onOpenVoiceSheet={onOpenVoiceSheet}
         onJumpToWindow={() => {
@@ -105,7 +113,7 @@ export function TodayPulseView({
         onOpenVideoGuide={onOpenVideoGuide}
       />
 
-      <section aria-label="Who is in your household" className="space-y-2.5">
+      <section aria-label={msgs.today.planningGroupAria} className="space-y-2.5">
         <div className="flex items-center justify-between gap-2 px-1">
           <h2 className="m3e-card-heading">{msgs.today.planningTitle}</h2>
           <span className="m3e-meta text-[var(--md-sys-color-on-surface-variant)]">
@@ -113,18 +121,12 @@ export function TodayPulseView({
           </span>
         </div>
         <ButtonGroup
-          ariaLabel="Household needs"
+          ariaLabel={msgs.today.planningGroupAria}
           options={profileOptions}
           value={profile}
           onChange={onChangeProfile}
         />
       </section>
-
-      {assessment ? (
-        <div ref={windowRef}>
-          <DiurnalCleanWindow assessment={assessment} language={language} />
-        </div>
-      ) : null}
 
       {assessment && impact ? (
         <div className="m3e-today-layout">
@@ -142,6 +144,12 @@ export function TodayPulseView({
         </div>
       ) : null}
 
+      {assessment ? (
+        <div ref={windowRef}>
+          <DiurnalCleanWindow assessment={assessment} language={language} />
+        </div>
+      ) : null}
+
       <TonalCard tone="surface-low" className="!p-5 sm:!p-6 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 font-semibold">
@@ -151,7 +159,7 @@ export function TodayPulseView({
           <button
             type="button"
             onClick={onOpenCompanion}
-            className="text-xs font-semibold text-[var(--md-sys-color-primary)] hover:underline cursor-pointer"
+            className="min-h-[40px] px-2 text-xs font-semibold text-[var(--md-sys-color-primary)] hover:underline cursor-pointer"
           >
             {msgs.today.openFullAssistant}
           </button>

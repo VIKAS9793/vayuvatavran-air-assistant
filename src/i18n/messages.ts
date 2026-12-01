@@ -16,14 +16,31 @@ export interface UiMessages {
     readonly modelEstimated: string;
     readonly forecast: string;
     readonly cached: string;
+    readonly staleKind: string;
     readonly detailsLabel: string;
     readonly providerLabel: string;
+    readonly observedAtLabel: string;
+    readonly forecastAtLabel: string;
+    readonly refreshedAtLabel: string;
+    readonly resolutionLabel: string;
+    readonly sourceBasisLabel: string;
+    readonly measuredBasisText: string;
+    readonly modelBasisText: string;
+    readonly stationResolutionText: string;
+    readonly coordinateResolutionText: string;
+    readonly cityResolutionText: string;
+    readonly unknownResolutionText: string;
+    readonly refreshBtn: string;
     readonly ageLabel: (minutes: number) => string;
   };
   readonly nav: {
     readonly brandTagline: string;
     readonly watchDemo: string;
     readonly watchDemoShort: string;
+    readonly watchDemoAria: string;
+    readonly clearSearchAria: string;
+    readonly primaryNavAria: string;
+    readonly viewsNavAria: string;
     readonly skipToContent: string;
     readonly lightThemeLabel: string;
     readonly darkThemeLabel: string;
@@ -69,6 +86,7 @@ export interface UiMessages {
   readonly scale: {
     readonly title: string;
     readonly hint: string;
+    readonly currentBadge: string;
     readonly closeExplanationAria: string;
   };
   readonly forecast: {
@@ -87,7 +105,9 @@ export interface UiMessages {
   };
   readonly today: {
     readonly planningTitle: string;
+    readonly planningGroupAria: string;
     readonly liveUpdatesHint: string;
+    readonly primaryActionKicker: string;
     readonly stepsTitle: string;
     readonly homeTipsBtn: string;
     readonly tailoredStepsBtn: string;
@@ -121,6 +141,7 @@ export interface UiMessages {
   readonly impact: {
     readonly heading: string;
     readonly subtitle: string;
+    readonly windowGroupAria: string;
     readonly todayTab: string;
     readonly weekTab: string;
     readonly cleanerAirLabel: string;
@@ -131,6 +152,11 @@ export interface UiMessages {
     readonly ridesCountSuffix: string;
     readonly habitsPracticedLabel: string;
     readonly stepsTickedLabel: string;
+    readonly stepsTickedWeekLabel: string;
+    readonly checklistProgress: (done: number, total: number) => string;
+    readonly calculatedEstimateTag: string;
+    readonly userReportedTag: string;
+    readonly weeklyPaceNote: string;
     readonly checklistHeading: string;
     readonly ridesCardTitle: string;
     readonly ridesCardSub: string;
@@ -147,6 +173,12 @@ export interface UiMessages {
     readonly emptyPrompt: string;
     readonly geminiBadge: string;
     readonly localBadge: string;
+    readonly fallbackBannerTitle: string;
+    readonly fallbackBannerBody: string;
+    readonly rateLimitedError: (retrySeconds?: number) => string;
+    readonly networkError: string;
+    readonly providerError: string;
+    readonly retryBtn: string;
     readonly copyResponseAria: string;
     readonly shareWhatsAppAria: string;
     readonly shareWhatsAppTitle: string;
@@ -167,6 +199,7 @@ export interface UiMessages {
     readonly inlineSilenceNotice: string;
     readonly micUnavailableError: string;
     readonly micPermissionBlockedError: string;
+    readonly ttsUnsupportedNotice: string;
   };
   readonly voice: {
     readonly sheetTitle: string;
@@ -210,11 +243,15 @@ export interface UiMessages {
     readonly gpsOutsideIndiaToast: string;
     readonly gpsDeniedToast: string;
     readonly gpsUnavailableToast: string;
+    readonly gpsDeniedKeepCityToast: (cityName: string) => string;
+    readonly gpsUnavailableKeepCityToast: (cityName: string) => string;
     readonly spokenQuestionFallback: string;
     readonly habitSavedToast: string;
     readonly copiedToast: string;
     readonly chatClearedToast: string;
     readonly errorTitle: string;
+    readonly unavailableBanner: string;
+    readonly retryCityBtn: (cityName: string) => string;
     readonly retryMumbai: string;
   };
 }

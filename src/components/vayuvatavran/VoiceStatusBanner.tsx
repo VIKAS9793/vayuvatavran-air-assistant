@@ -3,7 +3,7 @@
 import React from 'react';
 import { M3Icon } from '@/components/m3e/M3Icon';
 
-export type VoiceBannerTone = 'warning' | 'error';
+export type VoiceBannerTone = 'warning' | 'error' | 'info';
 
 interface VoiceStatusBannerProps {
   readonly tone: VoiceBannerTone;
@@ -16,11 +16,14 @@ const TONE_CLASSES: Record<VoiceBannerTone, string> = {
     'bg-[var(--md-sys-color-warning-container)] text-[var(--md-sys-color-on-warning-container)]',
   error:
     'bg-[var(--md-sys-color-error-container)] text-[var(--md-sys-color-on-error-container)]',
+  info:
+    'bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)]',
 };
 
 const TONE_ICONS: Record<VoiceBannerTone, string> = {
   warning: 'graphic_eq',
   error: 'mic_off',
+  info: 'info',
 };
 
 /**

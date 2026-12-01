@@ -129,9 +129,26 @@ function sanitizeSpeechText(text: string): string {
     .trim();
 }
 
+let cachedVoices: SpeechSynthesisVoice[] = [];
+let voicesListenerAttached = false;
+
+function refreshCachedVoices(): SpeechSynthesisVoice[] {
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return [];
+  if (!voicesListenerAttached && typeof window.speechSynthesis.addEventListener === 'function') {
+    voicesListenerAttached = true;
+    window.speechSynthesis.addEventListener('voiceschanged', () => {
+      cachedVoices = window.speechSynthesis.getVoices();
+    });
+  }
+  const latest = window.speechSynthesis.getVoices();
+  if (latest.length > 0) {
+    cachedVoices = latest;
+  }
+  return cachedVoices;
+}
+
 function pickPreferredVoice(targetLang: SupportedSpeechLocale): SpeechSynthesisVoice | null {
-  if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
-  const voices = window.speechSynthesis.getVoices();
+  const voices = refreshCachedVoices();
   if (voices.length === 0) return null;
 
   const exact = voices.find((v) => v.lang.toLowerCase() === targetLang.toLowerCase());
@@ -168,7 +185,8 @@ export function stopSpeaking(): void {
 function toggleSpeakText(
   id: string,
   text: string,
-  languageOrLocale: LanguageCode | SupportedSpeechLocale
+  languageOrLocale: LanguageCode | SupportedSpeechLocale,
+  onError?: () => void
 ): boolean {
   if (!getTtsSupportSnapshot()) return false;
 
@@ -209,21 +227,30 @@ function toggleSpeakText(
       currentSpeakingId = null;
       notifyTts();
     }
+    onError?.();
   };
 
-  window.speechSynthesis.speak(utterance);
-  return true;
+  try {
+    window.speechSynthesis.speak(utterance);
+    return true;
+  } catch {
+    currentSpeakingId = null;
+    notifyTts();
+    onError?.();
+    return false;
+  }
 }
 
 export function speakNowText(
   id: string,
   text: string,
-  languageOrLocale: LanguageCode | SupportedSpeechLocale
+  languageOrLocale: LanguageCode | SupportedSpeechLocale,
+  onError?: () => void
 ): boolean {
   if (currentSpeakingId === id) {
     currentSpeakingId = null;
   }
-  return toggleSpeakText(id, text, languageOrLocale);
+  return toggleSpeakText(id, text, languageOrLocale, onError);
 }
 
 export function useSpeechReader(): {
@@ -232,12 +259,14 @@ export function useSpeechReader(): {
   readonly toggleSpeak: (
     id: string,
     text: string,
-    languageOrLocale: LanguageCode | SupportedSpeechLocale
+    languageOrLocale: LanguageCode | SupportedSpeechLocale,
+    onError?: () => void
   ) => boolean;
   readonly speakNow: (
     id: string,
     text: string,
-    languageOrLocale: LanguageCode | SupportedSpeechLocale
+    languageOrLocale: LanguageCode | SupportedSpeechLocale,
+    onError?: () => void
   ) => boolean;
   readonly stop: () => void;
 } {

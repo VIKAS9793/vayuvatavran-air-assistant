@@ -38,6 +38,69 @@ function UnavailableForecastCard({
   );
 }
 
+function ForecastScrubBar({
+  slotsCount,
+  clampedIdx,
+  cleanStartIdx,
+  inCleanWindow,
+  valueText,
+  msgs,
+  onSelectIdx,
+}: {
+  readonly slotsCount: number;
+  readonly clampedIdx: number;
+  readonly cleanStartIdx: number;
+  readonly inCleanWindow: boolean;
+  readonly valueText: string;
+  readonly msgs: ReturnType<typeof getMessages>;
+  readonly onSelectIdx: (idx: number) => void;
+}): React.ReactElement {
+  return (
+    <div className="px-1 flex flex-wrap items-center gap-3">
+      <label
+        htmlFor="horizon-scrub"
+        className="m3e-meta text-[var(--md-sys-color-on-surface-variant)] shrink-0"
+      >
+        {msgs.forecast.checkHourLabel}
+      </label>
+      <input
+        id="horizon-scrub"
+        type="range"
+        min={0}
+        max={slotsCount - 1}
+        value={clampedIdx}
+        aria-valuetext={valueText}
+        onChange={(e) => onSelectIdx(Number(e.target.value))}
+        className="flex-1 min-w-[160px] accent-[var(--md-sys-color-primary)] cursor-pointer min-h-[44px]"
+      />
+      <div className="flex items-center gap-2 shrink-0">
+        <button
+          type="button"
+          onClick={() => onSelectIdx(0)}
+          className={`m3e-pressable min-h-[44px] px-4 rounded-full text-xs font-semibold cursor-pointer ${
+            clampedIdx === 0
+              ? 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)]'
+              : 'bg-[var(--md-sys-color-surface-container-high)] text-[var(--md-sys-color-on-surface)]'
+          }`}
+        >
+          {msgs.forecast.nowBtn}
+        </button>
+        <button
+          type="button"
+          onClick={() => onSelectIdx(cleanStartIdx)}
+          className={`m3e-pressable min-h-[44px] px-4 rounded-full text-xs font-semibold cursor-pointer ${
+            inCleanWindow
+              ? 'bg-[var(--md-sys-color-secondary)] text-[var(--md-sys-color-on-secondary)]'
+              : 'bg-[var(--md-sys-color-secondary-container)] text-[var(--md-sys-color-on-secondary-container)]'
+          }`}
+        >
+          {msgs.forecast.cleanestBtn}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 /**
  * Big Visual 24-Hour Air Forecast Curve:
  * Shows families in one glance when morning/evening haze lifts and air feels cleanest.
@@ -92,7 +155,10 @@ export function DiurnalCleanWindow({
           </p>
         </div>
 
-        <div className="shrink-0 rounded-[22px] bg-[var(--md-sys-color-surface-container-high)] px-4 py-3 flex items-center gap-3">
+        <div
+          aria-live="polite"
+          className="shrink-0 rounded-[22px] bg-[var(--md-sys-color-surface-container-high)] px-4 py-3 flex items-center gap-3"
+        >
           <div>
             <div className="text-xs text-[var(--md-sys-color-on-surface-variant)] flex items-center gap-1">
               <M3Icon name="schedule" size={14} />
@@ -102,7 +168,7 @@ export function DiurnalCleanWindow({
               {msgs.forecast.scoreLabel(selectedSlot.aqi)}
             </div>
             <div className="text-xs text-[var(--md-sys-color-on-surface-variant)] flex items-center gap-1.5">
-              <span>{msgs.forecast.dustLabel(selectedSlot.pm25)}</span>
+              <span>{msgs.forecast.dustLabel(selectedSlot.pm25)} ug/m3</span>
               <span>·</span>
               <M3Icon name="air" size={13} />
               <span>{msgs.forecast.windLabel(selectedSlot.windSpeedKmh)}</span>
@@ -126,51 +192,19 @@ export function DiurnalCleanWindow({
             svgTitle={msgs.forecast.svgTitle}
             svgDesc={msgs.forecast.svgDesc}
           />
-
-          <div className="px-3 pt-1 flex flex-wrap items-center gap-3">
-            <label
-              htmlFor="horizon-scrub"
-              className="m3e-meta text-[var(--md-sys-color-on-surface-variant)] shrink-0"
-            >
-              {msgs.forecast.checkHourLabel}
-            </label>
-            <input
-              id="horizon-scrub"
-              type="range"
-              min={0}
-              max={slots.length - 1}
-              value={clampedIdx}
-              aria-valuetext={`${selectedSlot.hourLabel}, ${msgs.forecast.scoreLabel(selectedSlot.aqi)}, ${selectedBandLabel}`}
-              onChange={(e) => setSelectedIdx(Number(e.target.value))}
-              className="flex-1 min-w-[160px] accent-[var(--md-sys-color-primary)] cursor-pointer h-2"
-            />
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                onClick={() => setSelectedIdx(0)}
-                className={`m3e-pressable px-2.5 py-1 rounded-full text-xs font-semibold cursor-pointer ${
-                  clampedIdx === 0
-                    ? 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)]'
-                    : 'bg-[var(--md-sys-color-surface-container-high)] text-[var(--md-sys-color-on-surface)]'
-                }`}
-              >
-                {msgs.forecast.nowBtn}
-              </button>
-              <button
-                type="button"
-                onClick={() => setSelectedIdx(geometry.cleanStartIdx)}
-                className={`m3e-pressable px-2.5 py-1 rounded-full text-xs font-semibold cursor-pointer ${
-                  inCleanWindow
-                    ? 'bg-[var(--md-sys-color-secondary)] text-[var(--md-sys-color-on-secondary)]'
-                    : 'bg-[var(--md-sys-color-secondary-container)] text-[var(--md-sys-color-on-secondary-container)]'
-                }`}
-              >
-                {msgs.forecast.cleanestBtn}
-              </button>
-            </div>
-          </div>
         </div>
       </div>
+
+      <ForecastScrubBar
+        slotsCount={slots.length}
+        clampedIdx={clampedIdx}
+        cleanStartIdx={geometry.cleanStartIdx}
+        inCleanWindow={inCleanWindow}
+        valueText={`${selectedSlot.hourLabel}, ${msgs.forecast.scoreLabel(selectedSlot.aqi)}, ${selectedBandLabel}`}
+        msgs={msgs}
+        onSelectIdx={setSelectedIdx}
+      />
+
       <DataSourceStatus
         provenance={assessment.provenance}
         dataSourceLabel={assessment.dataSourceLabel}

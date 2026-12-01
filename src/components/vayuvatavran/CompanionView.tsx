@@ -23,7 +23,7 @@ interface CompanionViewProps {
   readonly state: AssistantMachineState;
   readonly assessment: AirQualityAssessment | null;
   readonly language: LanguageCode;
-  readonly onSubmitQuestion: (question: string) => void;
+  readonly onSubmitQuestion: (question: string) => Promise<unknown> | void;
   readonly onSubmitVoice?: (audio: VoiceAudioPayload) => Promise<unknown>;
   readonly onClearChat: () => void;
   readonly onCopyText: (text: string) => void;
@@ -47,8 +47,30 @@ interface CompanionFeedProps {
   readonly compact: boolean;
   readonly suggestions: readonly string[];
   readonly tts: ReturnType<typeof useSpeechReader>;
-  readonly onSubmitQuestion: (question: string) => void;
+  readonly onSubmitQuestion: (question: string) => Promise<unknown> | void;
+  readonly onRetryLastQuestion?: () => void;
   readonly onCopyText: (text: string) => void;
+}
+
+function isErrorStatus(status: AssistantMachineState['status']): boolean {
+  return (
+    status === 'error' ||
+    status === 'rate_limited' ||
+    status === 'network_error' ||
+    status === 'provider_error'
+  );
+}
+
+function resolveErrorMessage(
+  state: AssistantMachineState,
+  msgs: ReturnType<typeof getMessages>
+): string {
+  if (state.status === 'rate_limited') {
+    return msgs.companion.rateLimitedError(state.retryAfterSeconds);
+  }
+  if (state.status === 'network_error') return msgs.companion.networkError;
+  if (state.status === 'provider_error') return msgs.companion.providerError;
+  return state.errorMessage ?? msgs.companion.providerError;
 }
 
 function CompanionFeed({
@@ -59,6 +81,7 @@ function CompanionFeed({
   suggestions,
   tts,
   onSubmitQuestion,
+  onRetryLastQuestion,
   onCopyText,
 }: CompanionFeedProps): React.ReactElement {
   const msgs = getMessages(language);
@@ -66,6 +89,7 @@ function CompanionFeed({
   const synthLabel = state.synthesizingVoice
     ? msgs.companion.synthesizingVoice
     : msgs.companion.synthesizingText;
+  const hasError = isErrorStatus(state.status);
 
   return (
     <div
@@ -73,6 +97,16 @@ function CompanionFeed({
         compact ? 'max-h-[44vh]' : 'max-h-[520px]'
       }`}
     >
+      {state.status === 'fallback_deterministic' ? (
+        <div
+          role="status"
+          className="rounded-2xl bg-[var(--md-sys-color-warning-container)] text-[var(--md-sys-color-on-warning-container)] p-3.5 text-xs sm:text-sm space-y-1"
+        >
+          <div className="font-bold">{msgs.companion.fallbackBannerTitle}</div>
+          <p className="opacity-90">{msgs.companion.fallbackBannerBody}</p>
+        </div>
+      ) : null}
+
       {showEmpty ? (
         <div className="rounded-[24px] bg-[var(--md-sys-color-surface-container-low)] p-5 space-y-3">
           <p className="m3e-supporting text-[var(--md-sys-color-on-surface-variant)]">
@@ -80,7 +114,7 @@ function CompanionFeed({
           </p>
           <div className="flex flex-wrap gap-2">
             {suggestions.map((s) => (
-              <PromptChip key={s} label={s} onClick={() => onSubmitQuestion(s)} />
+              <PromptChip key={s} label={s} onClick={() => void onSubmitQuestion(s)} />
             ))}
           </div>
         </div>
@@ -107,15 +141,33 @@ function CompanionFeed({
 
       {state.status === 'synthesizing' ? (
         <div className="rounded-[24px] bg-[var(--md-sys-color-surface-container-low)] p-5 flex items-center gap-4">
-          <LoadingIndicator size={40} label="Preparing family guidance" />
+          <LoadingIndicator
+            size={40}
+            label={language === 'hi' ? 'सलाह तैयार हो रही है' : 'Preparing family guidance'}
+          />
           <span className="m3e-supporting text-[var(--md-sys-color-on-surface-variant)]">
             {synthLabel}
           </span>
         </div>
       ) : null}
 
-      {state.status === 'error' && state.errorMessage ? (
-        <VoiceStatusBanner tone="error" message={state.errorMessage} className="p-4 text-sm" />
+      {hasError ? (
+        <div className="space-y-2">
+          <VoiceStatusBanner
+            tone="error"
+            message={resolveErrorMessage(state, msgs)}
+            className="p-4 text-sm"
+          />
+          {onRetryLastQuestion ? (
+            <button
+              type="button"
+              onClick={onRetryLastQuestion}
+              className="m3e-pressable min-h-[40px] px-4 rounded-full bg-[var(--md-sys-color-primary-container)] text-[var(--md-sys-color-on-primary-container)] text-xs font-bold cursor-pointer"
+            >
+              {msgs.companion.retryBtn}
+            </button>
+          ) : null}
+        </div>
       ) : null}
     </div>
   );
@@ -137,6 +189,7 @@ export function CompanionView({
 }: CompanionViewProps): React.ReactElement {
   const msgs = getMessages(language);
   const [input, setInput] = useState('');
+  const [lastSubmittedQuestion, setLastSubmittedQuestion] = useState<string | null>(null);
   const tts = useSpeechReader();
 
   const voice = useVoiceCapture({
@@ -149,12 +202,19 @@ export function CompanionView({
     },
   });
 
+  const submitQuestionSafe = async (questionText: string) => {
+    setLastSubmittedQuestion(questionText);
+    const result = await onSubmitQuestion(questionText);
+    if (result) {
+      setInput('');
+    }
+  };
+
   const handleSend = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmed = input.trim();
     if (!trimmed || state.status === 'synthesizing') return;
-    setInput('');
-    onSubmitQuestion(trimmed);
+    void submitQuestionSafe(trimmed);
   };
 
   return (
@@ -185,7 +245,7 @@ export function CompanionView({
             onClick={onClearChat}
             aria-label={msgs.companion.clearChatAria}
             title={msgs.companion.clearChatAria}
-            className="m3e-pressable w-9 h-9 rounded-full bg-[var(--md-sys-color-surface-container-high)] flex items-center justify-center text-[var(--md-sys-color-on-surface-variant)] hover:text-[var(--md-sys-color-on-surface)] cursor-pointer"
+            className="m3e-pressable w-11 h-11 rounded-full bg-[var(--md-sys-color-surface-container-high)] flex items-center justify-center text-[var(--md-sys-color-on-surface-variant)] hover:text-[var(--md-sys-color-on-surface)] cursor-pointer"
           >
             <M3Icon name="delete_sweep" size={18} />
           </button>
@@ -199,7 +259,10 @@ export function CompanionView({
         compact={compact}
         suggestions={getQuickFamilyPrompts(language, 'chat')}
         tts={tts}
-        onSubmitQuestion={onSubmitQuestion}
+        onSubmitQuestion={submitQuestionSafe}
+        onRetryLastQuestion={
+          lastSubmittedQuestion ? () => void submitQuestionSafe(lastSubmittedQuestion) : undefined
+        }
         onCopyText={onCopyText}
       />
 

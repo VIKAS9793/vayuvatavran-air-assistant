@@ -13,6 +13,7 @@ import { useSpeechReader } from '@/utils/shareAndTts';
 interface HeroHeaderActionsProps {
   readonly assessment: AirQualityAssessment;
   readonly language: LanguageCode;
+  readonly primaryActionTitle?: string;
   readonly whatsAppHref: string;
   readonly introVideoId?: string;
   readonly onCopyAdvisory: () => void;
@@ -27,6 +28,40 @@ function getFreshBestWindow(assessment: AirQualityAssessment): AirQualityAssessm
   return assessment.provenance?.freshness === 'fresh' ? assessment.bestWindow : null;
 }
 
+function buildHeroViewCopy(
+  assessment: AirQualityAssessment,
+  language: LanguageCode,
+  primaryActionTitle: string | undefined,
+  msgs: ReturnType<typeof getMessages>
+) {
+  const { cpcb, city } = assessment;
+  const bestWindow = getFreshBestWindow(assessment);
+  const bestStart = bestWindow?.startHourLabel ?? msgs.hero.bestTimeUnavailable;
+  const bestEnd = bestWindow?.endHourLabel ?? msgs.hero.bestTimeUnavailable;
+  const localizedCity = language === 'hi' ? city.hindiName : city.name;
+  const bandLabel = language === 'hi' ? cpcb.hindiLabel : cpcb.label;
+  const headline = language === 'hi' ? cpcb.hindiHeadline : cpcb.healthHeadline;
+
+  return {
+    bestWindow,
+    bestStart,
+    bestEnd,
+    cityBadgeLabel: city.isGeolocated
+      ? msgs.hero.cityGpsLabel(city.name)
+      : msgs.hero.cityTodayLabel(localizedCity),
+    headline,
+    resolvedActionTitle: primaryActionTitle ?? headline,
+    audioSummary: msgs.hero.audioSummary({
+      cityName: localizedCity,
+      aqi: cpcb.aqi,
+      bandLabel,
+      headline,
+      start: bestStart,
+      end: bestEnd,
+    }),
+  };
+}
+
 /**
  * Top editorial hero row featuring localized summary controls, narration/share pills,
  * key CTAs, and the framed Indian family artwork.
@@ -34,6 +69,7 @@ function getFreshBestWindow(assessment: AirQualityAssessment): AirQualityAssessm
 export function HeroHeaderActions({
   assessment,
   language,
+  primaryActionTitle,
   whatsAppHref,
   introVideoId,
   onCopyAdvisory,
@@ -45,24 +81,7 @@ export function HeroHeaderActions({
 }: HeroHeaderActionsProps): React.ReactElement {
   const msgs = getMessages(language);
   const tts = useSpeechReader();
-  const { cpcb, city } = assessment;
-  const bestWindow = getFreshBestWindow(assessment);
-  const bestStart = bestWindow?.startHourLabel ?? msgs.hero.bestTimeUnavailable;
-  const bestEnd = bestWindow?.endHourLabel ?? msgs.hero.bestTimeUnavailable;
-
-  const localizedCity = language === 'hi' ? city.hindiName : city.name;
-  const cityBadgeLabel = city.isGeolocated
-    ? msgs.hero.cityGpsLabel(city.name)
-    : msgs.hero.cityTodayLabel(localizedCity);
-
-  const audioSummary = msgs.hero.audioSummary({
-    cityName: localizedCity,
-    aqi: cpcb.aqi,
-    bandLabel: language === 'hi' ? cpcb.hindiLabel : cpcb.label,
-    headline: language === 'hi' ? cpcb.hindiHeadline : cpcb.healthHeadline,
-    start: bestStart,
-    end: bestEnd,
-  });
+  const copy = buildHeroViewCopy(assessment, language, primaryActionTitle, msgs);
 
   return (
     <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-5">
@@ -70,7 +89,7 @@ export function HeroHeaderActions({
         <div className="flex flex-wrap items-center gap-2">
           <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[var(--md-sys-color-surface-container-lowest)]/90 text-[var(--md-sys-color-on-surface)] text-xs font-semibold">
             <M3Icon name="auto_awesome" filled size={15} className="text-[var(--md-sys-color-primary)]" />
-            <span>{cityBadgeLabel}</span>
+            <span>{copy.cityBadgeLabel}</span>
           </div>
 
           <button
@@ -92,7 +111,7 @@ export function HeroHeaderActions({
           {tts.supported ? (
             <SpeechToggleButton
               active={tts.activeId === 'hero-advisory'}
-              onToggle={() => tts.toggleSpeak('hero-advisory', audioSummary, language)}
+              onToggle={() => tts.toggleSpeak('hero-advisory', copy.audioSummary, language)}
               listenLabel={msgs.common.listen}
               stopLabel={msgs.common.stopAudio}
               inactiveToneClass="bg-[var(--md-sys-color-surface-container-lowest)]/90 text-[var(--md-sys-color-on-surface)] hover:bg-[var(--md-sys-color-surface-container-lowest)]"
@@ -112,15 +131,20 @@ export function HeroHeaderActions({
           ) : null}
         </div>
 
-        <h1 className="m3e-display">{msgs.hero.displayTitle}</h1>
-        <p className="m3e-body opacity-95 max-w-2xl">
-          {language === 'hi' ? cpcb.hindiHeadline : cpcb.healthHeadline}
-        </p>
+        <div className="text-xs font-bold uppercase tracking-wider opacity-80">
+          {msgs.today.primaryActionKicker}
+        </div>
+        <h1 className="m3e-page-heading">{copy.resolvedActionTitle}</h1>
+        <p className="m3e-body opacity-95 max-w-2xl">{copy.headline}</p>
 
         <div className="flex flex-wrap items-center gap-3 pt-1">
           <SplitButton
             variant="filled"
-            primaryLabel={bestWindow ? msgs.hero.bestTimeLabel(bestStart, bestEnd) : msgs.hero.bestTimeUnavailable}
+            primaryLabel={
+              copy.bestWindow
+                ? msgs.hero.bestTimeLabel(copy.bestStart, copy.bestEnd)
+                : msgs.hero.bestTimeUnavailable
+            }
             primaryIcon={<M3Icon name="schedule" filled size={18} />}
             onPrimaryClick={onJumpToWindow}
             secondaryAriaLabel={msgs.hero.askScheduleAria}
@@ -150,7 +174,11 @@ export function HeroHeaderActions({
       <div className="hidden sm:block shrink-0 p-1.5 rounded-[28px] m3e-illustration-frame shadow-sm">
         <M3ExpressiveIllustration
           src="/images/hero-indian-family-560.webp"
-          alt="Multi-generational Indian family standing together near potted indoor plants"
+          alt={
+            language === 'hi'
+              ? 'इनडोर पौधों के पास खड़ा भारतीय परिवार'
+              : 'Multi-generational Indian family standing together near potted indoor plants'
+          }
           width={280}
           height={210}
           className="w-44 h-36 md:w-48 md:h-36"

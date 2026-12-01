@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import type {
   AirQualityAssessment,
   HouseholdProfileId,
+  ImpactMathEstimate,
   LanguageCode,
 } from '@/types/airQuality';
 import { getMessages } from '@/i18n/messages';
@@ -22,8 +23,10 @@ import {
   useSpeechReader,
 } from '@/utils/shareAndTts';
 
+import { VoiceStatusBanner } from '@/components/vayuvatavran/VoiceStatusBanner';
+
 interface ImpactLedgerViewProps {
-  readonly assessment: AirQualityAssessment;
+  readonly assessment: AirQualityAssessment | null;
   readonly profile: HouseholdProfileId;
   readonly language: LanguageCode;
   readonly completedHackIds: readonly string[];
@@ -36,18 +39,25 @@ type HorizonPeriod = 'today' | 'week';
 
 function RoutineChecklistCard({
   heading,
+  progressLabel,
   items,
   completedIds,
   onToggle,
 }: {
   readonly heading: string;
+  readonly progressLabel: string;
   readonly items: readonly RoutineChecklistItem[];
   readonly completedIds: readonly string[];
   readonly onToggle: (id: string) => void;
 }): React.ReactElement {
   return (
     <TonalCard tone="surface-low" className="space-y-4">
-      <h2 className="m3e-card-heading">{heading}</h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="m3e-card-heading">{heading}</h2>
+        <span className="m3e-meta font-semibold text-[var(--md-sys-color-primary)]">
+          {progressLabel}
+        </span>
+      </div>
       <div className="space-y-2.5">
         {items.map((item) => {
           const checked = completedIds.includes(item.id);
@@ -138,6 +148,39 @@ function CommuteStepperCard({
   );
 }
 
+function resolveLedgerImpact(
+  assessment: AirQualityAssessment | null,
+  profile: HouseholdProfileId,
+  routineCompletedCount: number,
+  sharedCommuteTrips: number
+): ImpactMathEstimate {
+  if (assessment) {
+    return calculateHouseholdImpact(assessment, profile, routineCompletedCount, sharedCommuteTrips);
+  }
+  return {
+    inhaledPm25SavedUg: 0,
+    exposureReductionPct: 0,
+    commuteCo2SavedKg: Number((Math.max(0, sharedCommuteTrips) * 1.68).toFixed(1)),
+    hasReliableInputs: false,
+    assumptions: [
+      'Exposure estimate is unavailable because live PM2.5 or forecast window data is currently offline.',
+      'Commute CO2e avoided models replacing a 12 km solo petrol car trip (~1.68 kg CO2e).',
+    ],
+    hindiAssumptions: [
+      'ताजा PM2.5 या पूर्वानुमान डेटा उपलब्ध न होने से धूल संपर्क अनुमान अभी उपलब्ध नहीं है।',
+      'यात्रा CO2e बचत 12 km अकेली पेट्रोल कार तुलना (~1.68 kg CO2e) पर आधारित है।',
+    ],
+  };
+}
+
+function getLocalizedCityLabel(
+  assessment: AirQualityAssessment | null,
+  language: LanguageCode
+): string {
+  if (!assessment) return 'India';
+  return language === 'hi' ? assessment.city.hindiName : assessment.city.name;
+}
+
 /**
  * Interactive My Habits view combining daily/weekly clean-air impact estimation,
  * household routine toggles, commute counter, audio readout, and WhatsApp sharing.
@@ -156,19 +199,22 @@ export function ImpactLedgerView({
   const tts = useSpeechReader();
 
   const multiplier = period === 'week' ? 7 : 1;
-  const impact = calculateHouseholdImpact(
-    assessment,
-    profile,
-    completedHackIds.length,
-    sharedCommuteTrips
-  );
+  const routineItems = getRoutineChecklistItems(assessment, language);
+  const routineCompletedCount = routineItems.filter((item) =>
+    completedHackIds.includes(item.id)
+  ).length;
+  const impact = resolveLedgerImpact(assessment, profile, routineCompletedCount, sharedCommuteTrips);
+
+  const localizedAssumptions =
+    language === 'hi' && impact.hindiAssumptions ? impact.hindiAssumptions : impact.assumptions;
+  const cityLabel = getLocalizedCityLabel(assessment, language);
 
   const shareText = buildImpactShareText({
-    cityName: language === 'hi' ? assessment.city.hindiName : assessment.city.name,
+    cityName: cityLabel,
     protectionPct: impact.exposureReductionPct,
     dustSavedUg: impact.inhaledPm25SavedUg * multiplier,
     co2SavedKg: impact.commuteCo2SavedKg * multiplier,
-    completedCount: completedHackIds.length,
+    completedCount: routineCompletedCount,
     sharedRides: sharedCommuteTrips * multiplier,
     period,
     language,
@@ -181,6 +227,10 @@ export function ImpactLedgerView({
 
   return (
     <div className="space-y-6">
+      {!assessment ? (
+        <VoiceStatusBanner tone="info" message={msgs.workspace.unavailableBanner} className="p-4 text-sm" />
+      ) : null}
+
       <TonalCard tone="surface-low" className="!p-6">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-5">
           <div className="space-y-3 flex-1">
@@ -190,7 +240,7 @@ export function ImpactLedgerView({
             </p>
             <div className="flex flex-wrap items-center gap-2.5 pt-1">
               <ButtonGroup
-                ariaLabel="Impact time window"
+                ariaLabel={msgs.impact.windowGroupAria}
                 options={periodOptions}
                 value={period}
                 onChange={setPeriod}
@@ -211,11 +261,20 @@ export function ImpactLedgerView({
                 />
               ) : null}
             </div>
+            {period === 'week' ? (
+              <p className="m3e-meta text-[var(--md-sys-color-on-surface-variant)]">
+                {msgs.impact.weeklyPaceNote}
+              </p>
+            ) : null}
           </div>
           <div className="p-1.5 rounded-[28px] m3e-illustration-frame shadow-xs self-center md:self-auto shrink-0">
             <M3ExpressiveIllustration
               src="/images/routine-checklist-character-320.webp"
-              alt="Smiling Indian character checking off clean-air daily habits on a calendar"
+              alt={
+                language === 'hi'
+                  ? 'कैलेंडर पर रोज़ाना साफ हवा की आदतें टिक करते हुए पात्र'
+                  : 'Smiling Indian character checking off clean-air daily habits on a calendar'
+              }
               width={240}
               height={240}
               className="w-36 h-36 sm:w-40 sm:h-40"
@@ -227,25 +286,28 @@ export function ImpactLedgerView({
 
       <ImpactStatCards
         impact={impact}
-        completedCount={completedHackIds.length}
+        completedCount={routineCompletedCount}
+        totalChecklistCount={routineItems.length}
         sharedCommuteTrips={sharedCommuteTrips}
         multiplier={multiplier}
+        period={period}
         language={language}
       />
 
       <div className="m3e-habits-grid-container">
         <div className="m3e-habits-grid">
           <RoutineChecklistCard
-          heading={msgs.impact.checklistHeading}
-          items={getRoutineChecklistItems(assessment, language)}
-          completedIds={completedHackIds}
-          onToggle={onToggleHack}
-        />
+            heading={msgs.impact.checklistHeading}
+            progressLabel={msgs.impact.checklistProgress(routineCompletedCount, routineItems.length)}
+            items={routineItems}
+            completedIds={completedHackIds}
+            onToggle={onToggleHack}
+          />
           <CommuteStepperCard
-          language={language}
-          sharedCommuteTrips={sharedCommuteTrips}
-          assumptions={impact.assumptions}
-          onChangeCommuteTrips={onChangeCommuteTrips}
+            language={language}
+            sharedCommuteTrips={sharedCommuteTrips}
+            assumptions={localizedAssumptions}
+            onChangeCommuteTrips={onChangeCommuteTrips}
           />
         </div>
       </div>

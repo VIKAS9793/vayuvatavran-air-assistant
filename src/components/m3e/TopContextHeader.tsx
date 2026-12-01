@@ -5,6 +5,7 @@ import { INDIAN_CITY_PRESETS } from '@/data/indianCities';
 import { getMessages } from '@/i18n/messages';
 import type { M3ShapeName } from '@/design/shapes';
 import type { CityLocation, LanguageCode } from '@/types/airQuality';
+import type { DataProvenance } from '@/types/dataProvenance';
 import { MorphingShape } from '@/components/m3e/MorphingShape';
 import { M3Icon } from '@/components/m3e/M3Icon';
 
@@ -21,8 +22,83 @@ interface TopContextHeaderProps {
   readonly isLocating: boolean;
   readonly updatedAtLabel: string;
   readonly sourceLabel: string;
+  readonly provenance?: DataProvenance;
+  readonly onRefreshTelemetry?: () => void;
   readonly introVideoId?: string;
   readonly onOpenVideoGuide?: () => void;
+}
+
+function getHeaderStatusMeta(
+  provenance: DataProvenance | undefined,
+  msgs: ReturnType<typeof getMessages>
+): { readonly icon: string; readonly toneClass: string; readonly label: string } {
+  const freshness = provenance?.freshness ?? 'unavailable';
+  if (freshness === 'fresh') {
+    return {
+      icon: provenance?.isMeasured ? 'verified' : 'public',
+      toneClass: 'text-[var(--md-sys-color-primary)]',
+      label: msgs.dataStatus.fresh,
+    };
+  }
+  if (freshness === 'stale') {
+    return {
+      icon: 'history',
+      toneClass: 'text-[var(--md-sys-color-error)]',
+      label: msgs.dataStatus.stale,
+    };
+  }
+  return {
+    icon: 'cloud_off',
+    toneClass: 'text-[var(--md-sys-color-error)]',
+    label: msgs.dataStatus.unavailable,
+  };
+}
+
+function MobileHeaderUtilities({
+  introVideoId,
+  onOpenVideoGuide,
+  onToggleLanguage,
+  onToggleTheme,
+  theme,
+  msgs,
+}: {
+  readonly introVideoId?: string;
+  readonly onOpenVideoGuide?: () => void;
+  readonly onToggleLanguage: () => void;
+  readonly onToggleTheme: () => void;
+  readonly theme: 'light' | 'dark';
+  readonly msgs: ReturnType<typeof getMessages>;
+}): React.ReactElement {
+  return (
+    <div className="flex md:hidden items-center gap-1.5">
+      {introVideoId && onOpenVideoGuide ? (
+        <button
+          type="button"
+          onClick={onOpenVideoGuide}
+          aria-label={msgs.nav.watchDemoAria}
+          className="w-11 h-11 rounded-full bg-[var(--md-sys-color-secondary-container)] text-[var(--md-sys-color-on-secondary-container)] flex items-center justify-center cursor-pointer"
+        >
+          <M3Icon name="play_circle" filled size={18} />
+        </button>
+      ) : null}
+      <button
+        type="button"
+        onClick={onToggleLanguage}
+        aria-label={msgs.nav.toggleLangAria}
+        className="w-11 h-11 rounded-full bg-[var(--md-sys-color-surface-container-high)] flex items-center justify-center text-xs font-bold cursor-pointer"
+      >
+        {msgs.nav.toggleLangText}
+      </button>
+      <button
+        type="button"
+        onClick={onToggleTheme}
+        aria-label={theme === 'dark' ? msgs.nav.switchToLightAria : msgs.nav.switchToDarkAria}
+        className="w-11 h-11 rounded-full bg-[var(--md-sys-color-surface-container-high)] flex items-center justify-center cursor-pointer"
+      >
+        <M3Icon name={theme === 'dark' ? 'light_mode' : 'dark_mode'} filled size={17} />
+      </button>
+    </div>
+  );
 }
 
 /**
@@ -42,11 +118,14 @@ export function TopContextHeader({
   isLocating,
   updatedAtLabel,
   sourceLabel,
+  provenance,
+  onRefreshTelemetry,
   introVideoId,
   onOpenVideoGuide,
 }: TopContextHeaderProps): React.ReactElement {
   const msgs = getMessages(language);
   const quickCities = INDIAN_CITY_PRESETS.slice(0, 4);
+  const statusMeta = getHeaderStatusMeta(provenance, msgs);
 
   return (
     <header className="sticky top-0 z-30 bg-[var(--md-sys-color-background)]/92 backdrop-blur-md border-b border-[var(--md-sys-color-outline-variant)]/30 px-4 sm:px-7 py-2.5 space-y-2">
@@ -62,7 +141,7 @@ export function TopContextHeader({
           <button
             type="button"
             onClick={onOpenCitySheet}
-            className="m3e-pressable min-h-[38px] px-3.5 rounded-full bg-[var(--md-sys-color-surface-container-high)] hover:bg-[var(--md-sys-color-primary-container)] inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold cursor-pointer max-w-[200px] sm:max-w-none"
+            className="m3e-pressable min-h-[44px] px-3.5 rounded-full bg-[var(--md-sys-color-surface-container-high)] hover:bg-[var(--md-sys-color-primary-container)] inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold cursor-pointer max-w-[180px] sm:max-w-none"
           >
             <M3Icon
               name="location_on"
@@ -80,7 +159,7 @@ export function TopContextHeader({
             disabled={isLocating}
             aria-busy={isLocating}
             aria-label={msgs.nav.useGpsAria}
-            className="m3e-pressable min-h-[38px] px-3 rounded-full bg-[var(--md-sys-color-secondary-container)] text-[var(--md-sys-color-on-secondary-container)] inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer disabled:opacity-60 shrink-0"
+            className="m3e-pressable min-h-[44px] px-3 rounded-full bg-[var(--md-sys-color-secondary-container)] text-[var(--md-sys-color-on-secondary-container)] inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer disabled:opacity-60 shrink-0"
           >
             <M3Icon name="my_location" filled size={15} />
             <span>{isLocating ? msgs.nav.findingGpsBtn : msgs.nav.useGpsBtn}</span>
@@ -88,41 +167,32 @@ export function TopContextHeader({
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          <div className="hidden min-w-0 max-w-full sm:flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[var(--md-sys-color-surface-container-low)] text-xs text-[var(--md-sys-color-on-surface-variant)]">
-            <span className="w-2 h-2 rounded-full bg-[var(--md-sys-color-success)]" aria-hidden="true" />
-            <span className="font-medium truncate">{sourceLabel}</span>
-            <span aria-hidden="true">·</span>
-            <span>{updatedAtLabel}</span>
-          </div>
+          <button
+            type="button"
+            onClick={onRefreshTelemetry}
+            aria-label={msgs.dataStatus.refreshBtn}
+            title={`${statusMeta.label} · ${sourceLabel} · ${updatedAtLabel}`}
+            className="m3e-pressable min-w-0 max-w-full min-h-[40px] flex items-center gap-1.5 px-3 py-1 rounded-full bg-[var(--md-sys-color-surface-container-low)] hover:bg-[var(--md-sys-color-surface-container-high)] text-xs text-[var(--md-sys-color-on-surface-variant)] cursor-pointer"
+          >
+            <M3Icon name={statusMeta.icon} filled size={15} className={`${statusMeta.toneClass} shrink-0`} />
+            <span className="font-semibold sm:hidden">{statusMeta.label}</span>
+            <span className="hidden sm:inline font-medium truncate max-w-[230px]">
+              {statusMeta.label} · {sourceLabel}
+            </span>
+            <span aria-hidden="true" className="hidden md:inline">
+              ·
+            </span>
+            <span className="hidden md:inline">{updatedAtLabel}</span>
+          </button>
 
-          <div className="flex md:hidden items-center gap-1.5">
-            {introVideoId && onOpenVideoGuide ? (
-              <button
-                type="button"
-                onClick={onOpenVideoGuide}
-                aria-label="Watch walkthrough demo video"
-                className="w-9 h-9 rounded-full bg-[var(--md-sys-color-secondary-container)] text-[var(--md-sys-color-on-secondary-container)] flex items-center justify-center cursor-pointer"
-              >
-                <M3Icon name="play_circle" filled size={18} />
-              </button>
-            ) : null}
-            <button
-              type="button"
-              onClick={onToggleLanguage}
-              aria-label={msgs.nav.toggleLangAria}
-              className="w-9 h-9 rounded-full bg-[var(--md-sys-color-surface-container-high)] flex items-center justify-center text-xs font-bold cursor-pointer"
-            >
-              {msgs.nav.toggleLangText}
-            </button>
-            <button
-              type="button"
-              onClick={onToggleTheme}
-              aria-label={theme === 'dark' ? msgs.nav.switchToLightAria : msgs.nav.switchToDarkAria}
-              className="w-9 h-9 rounded-full bg-[var(--md-sys-color-surface-container-high)] flex items-center justify-center cursor-pointer"
-            >
-              <M3Icon name={theme === 'dark' ? 'light_mode' : 'dark_mode'} filled size={17} />
-            </button>
-          </div>
+          <MobileHeaderUtilities
+            introVideoId={introVideoId}
+            onOpenVideoGuide={onOpenVideoGuide}
+            onToggleLanguage={onToggleLanguage}
+            onToggleTheme={onToggleTheme}
+            theme={theme}
+            msgs={msgs}
+          />
         </div>
       </div>
 

@@ -49,20 +49,23 @@ export function CitySelectorSheet({
           value={cityQuery}
           onChange={onCityQueryChange}
           placeholder={msgs.sheets.citySearchPlaceholder}
-          ariaLabel="Search Indian cities"
+          ariaLabel={msgs.sheets.citySearchPlaceholder}
+          clearAriaLabel={msgs.nav.clearSearchAria}
         />
 
-        {searchingCities ? (
-          <p className="m3e-meta text-[var(--md-sys-color-on-surface-variant)]">
-            {msgs.sheets.searchingText}
-          </p>
-        ) : null}
+        <div aria-live="polite">
+          {searchingCities ? (
+            <p className="m3e-meta text-[var(--md-sys-color-on-surface-variant)]">
+              {msgs.sheets.searchingText}
+            </p>
+          ) : null}
 
-        {!searchingCities && cityQuery.trim().length >= 2 && searchResults.length === 0 ? (
-          <p className="m3e-meta text-[var(--md-sys-color-on-surface-variant)]">
-            {msgs.sheets.noCityFound}
-          </p>
-        ) : null}
+          {!searchingCities && cityQuery.trim().length >= 2 && searchResults.length === 0 ? (
+            <p className="m3e-meta text-[var(--md-sys-color-on-surface-variant)]">
+              {msgs.sheets.noCityFound}
+            </p>
+          ) : null}
+        </div>
 
         {searchResults.length > 0 ? (
           <div className="space-y-2">

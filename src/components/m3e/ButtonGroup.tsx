@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useRef } from 'react';
 
 export interface ButtonGroupOption<T extends string> {
   readonly id: T;
@@ -31,8 +31,7 @@ export function getSegmentShapeClass(
 
 /**
  * Material 3 Expressive ButtonGroup:
- * Connected toggle buttons that fluidly morph from square-ish connected corners
- * into distinct pill shapes when selected.
+ * Connected toggle buttons supporting roving tabIndex and ArrowLeft/ArrowRight navigation.
  */
 export function ButtonGroup<T extends string>({
   options,
@@ -42,6 +41,22 @@ export function ButtonGroup<T extends string>({
   wrap = true,
   className = '',
 }: ButtonGroupProps<T>): React.ReactElement {
+  const buttonRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  const handleRadioKeyDown = (e: React.KeyboardEvent, idx: number) => {
+    if (e.key !== 'ArrowRight' && e.key !== 'ArrowDown' && e.key !== 'ArrowLeft' && e.key !== 'ArrowUp') {
+      return;
+    }
+    e.preventDefault();
+    const delta = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1;
+    const nextIdx = (idx + delta + options.length) % options.length;
+    const nextOpt = options[nextIdx];
+    if (nextOpt) {
+      onChange(nextOpt.id);
+      buttonRefs.current[nextIdx]?.focus();
+    }
+  };
+
   return (
     <div
       role="radiogroup"
@@ -59,10 +74,15 @@ export function ButtonGroup<T extends string>({
         return (
           <button
             key={opt.id}
+            ref={(el) => {
+              buttonRefs.current[idx] = el;
+            }}
             type="button"
             role="radio"
             aria-checked={isSelected}
+            tabIndex={isSelected ? 0 : -1}
             onClick={() => onChange(opt.id)}
+            onKeyDown={(e) => handleRadioKeyDown(e, idx)}
             className={`m3e-pressable inline-flex items-center gap-2 min-h-[46px] px-4 py-2 text-sm sm:text-base font-medium cursor-pointer ${shapeClass} ${
               isSelected
                 ? 'bg-[var(--md-sys-color-primary)] text-[var(--md-sys-color-on-primary)] shadow-sm px-5'
