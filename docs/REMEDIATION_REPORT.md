@@ -55,7 +55,7 @@ Additionally, cross-city queries (`"What is the AQI in Delhi?"` while Mumbai is 
 |---|---|
 | Prompt Injection / Location Sanitization | Updated `src/app/api/assistant/route.ts` to sanitize `city.name`, `city.hindiName`, and `city.state` through `sanitizeUserPrompt()` before building prompts. |
 | Dependency Audit | Executed `npm audit fix`; updated `cross-spawn` to `7.1.2` and verified `minimatch` `11.0.10`. `npm audit --audit-level=moderate` reports **0 vulnerabilities**. |
-| Key & Privacy Controls | Preserved server-only `GEMINI_API_KEY`, CSRF same-origin checks on `POST /api/assistant`, bounded request bodies (600 KB max), rate limiting, and non-PII route logging. |
+| Key & Privacy Controls | Preserved server-only `GEMINI_API_KEY`, CSRF same-origin checks on `POST /api/assistant`, bounded request bodies (700,000 bytes max), rate limiting, and non-PII route logging. |
 
 ---
 
