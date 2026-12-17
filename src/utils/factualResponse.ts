@@ -2,9 +2,73 @@ import type {
   AirQualityAssessment,
   AssistantStructuredResponse,
   AssistantTableData,
+  HourlyAirSlot,
   LanguageCode,
   PollutantDetail,
 } from '@/types/airQuality';
+
+export interface TodayForecastWindow {
+  readonly startHourLabel: string;
+  readonly endHourLabel: string;
+  readonly avgAqi: number;
+  readonly avgPm25: number;
+}
+
+function getSlotHourNumber(isoTime: string): number {
+  return Number(isoTime.split('T')[1]?.slice(0, 2) ?? '12');
+}
+
+function hasFreshForecast(assessment: AirQualityAssessment): boolean {
+  const validSlots = assessment.hourly24h.filter((slot) => slot.aqi !== null && slot.pm25 !== null);
+  return (
+    assessment.provenance?.freshness === 'fresh' &&
+    !assessment.isCachedFallback &&
+    Boolean(assessment.bestWindow) &&
+    validSlots.length >= 3
+  );
+}
+
+/**
+ * Finds the lowest-AQI 3-hour remaining daytime window (7 AM-9 PM) strictly on the current
+ * date, even when tomorrow morning offers a lower overall 24h window.
+ */
+export function findTodayBestWindow(assessment: AirQualityAssessment): TodayForecastWindow | null {
+  const todayDate =
+    assessment.hourly24h[0]?.isoTime.slice(0, 10) ??
+    assessment.provenance?.observedAtIso?.slice(0, 10);
+  if (!todayDate) return null;
+
+  const todaySlots = assessment.hourly24h.filter(
+    (slot): slot is HourlyAirSlot & { readonly aqi: number; readonly pm25: number } =>
+      slot.isoTime.startsWith(todayDate) &&
+      slot.aqi !== null &&
+      slot.pm25 !== null &&
+      getSlotHourNumber(slot.isoTime) >= 7 &&
+      getSlotHourNumber(slot.isoTime) <= 21
+  );
+  if (todaySlots.length < 4) return null;
+
+  let best: TodayForecastWindow | null = null;
+  let lowestAvgAqi = Number.POSITIVE_INFINITY;
+  for (let idx = 0; idx + 3 < todaySlots.length; idx++) {
+    const s0 = todaySlots[idx];
+    const s1 = todaySlots[idx + 1];
+    const s2 = todaySlots[idx + 2];
+    const sEnd = todaySlots[idx + 3];
+    if (!s0 || !s1 || !s2 || !sEnd || getSlotHourNumber(s0.isoTime) > 18) continue;
+    const avgAqi = Math.round((s0.aqi + s1.aqi + s2.aqi) / 3);
+    if (avgAqi < lowestAvgAqi) {
+      lowestAvgAqi = avgAqi;
+      best = {
+        startHourLabel: s0.hourLabel,
+        endHourLabel: sEnd.hourLabel,
+        avgAqi,
+        avgPm25: Number(((s0.pm25 + s1.pm25 + s2.pm25) / 3).toFixed(1)),
+      };
+    }
+  }
+  return best;
+}
 import type { ClassifiedAssistantIntent } from '@/utils/assistantIntent';
 import {
   formatMeasurementTypeLabel,
@@ -146,24 +210,31 @@ function buildUnavailableForecastText(
   return `A reliable cleanest forecast period for ${assessment.city.name} is unavailable because ${reason}.`;
 }
 
-function buildForecastSummaryText(assessment: AirQualityAssessment, isHi: boolean): string {
-  const validSlots = assessment.hourly24h.filter(
-    (slot) => slot.aqi !== null && slot.pm25 !== null
-  );
-  const isFresh = assessment.provenance?.freshness === 'fresh' && !assessment.isCachedFallback;
-  const win = assessment.bestWindow;
+function formatHindiForecastSummary(
+  assessment: AirQualityAssessment,
+  win: NonNullable<AirQualityAssessment['bestWindow']>,
+  todayWin: TodayForecastWindow | null,
+  provider: string
+): string {
+  const dayPrefix = win.dayLabel === 'Tomorrow' ? 'कल ' : '';
+  const todayPart =
+    todayWin && win.dayLabel === 'Tomorrow'
+      ? `आज शेष दिन में सबसे कम स्तर ${todayWin.startHourLabel}-${todayWin.endHourLabel} (स्कोर ${todayWin.avgAqi}) है, और `
+      : '';
+  return `${assessment.city.hindiName} के 24-घंटे पूर्वानुमान में ${todayPart}सबसे कम स्तर वाली अवधि ${dayPrefix}${win.startHourLabel} से ${win.endHourLabel} है (पूर्वानुमान स्कोर ${win.avgAqi}, औसत PM2.5 ${win.avgPm25})। स्रोत: ${provider}।`;
+}
 
-  if (!isFresh || !win || validSlots.length < 3) {
-    return buildUnavailableForecastText(assessment, isFresh, isHi);
-  }
-
-  const provider = assessment.provenance?.provider ?? 'Open-Meteo CAMS';
-  if (isHi) {
-    const dayPrefix = win.dayLabel === 'Tomorrow' ? 'कल ' : '';
-    return `${assessment.city.hindiName} के 24-घंटे पूर्वानुमान में सबसे कम स्तर वाली अवधि ${dayPrefix}${win.startHourLabel} से ${win.endHourLabel} है (पूर्वानुमान स्कोर ${win.avgAqi}, औसत PM2.5 ${win.avgPm25})। स्रोत: ${provider}।`;
-  }
-
+function formatEnglishForecastSummary(
+  assessment: AirQualityAssessment,
+  win: NonNullable<AirQualityAssessment['bestWindow']>,
+  todayWin: TodayForecastWindow | null,
+  provider: string
+): string {
   const dayText = win.dayLabel === 'Tomorrow' ? 'tomorrow ' : '';
+  const todayPart =
+    todayWin && win.dayLabel === 'Tomorrow'
+      ? `today's lowest remaining daytime period is ${todayWin.startHourLabel}-${todayWin.endHourLabel} (screening score ${todayWin.avgAqi}), while `
+      : '';
   const pctNote =
     win.exposureReductionPct > 0
       ? `, about ${win.exposureReductionPct}% lower forecast PM2.5 than the 24h forecast peak (${win.peakPm25} µg/m³)`
@@ -172,7 +243,22 @@ function buildForecastSummaryText(assessment: AirQualityAssessment, isHi: boolea
     assessment.cpcb.aqi >= 201
       ? ` Note: current overall AQI is ${assessment.cpcb.aqi} (${assessment.cpcb.label}), so outdoor exertion remains restricted.`
       : '';
-  return `In the verified 24-hour forecast for ${assessment.city.name} (${provider}), the lowest-AQI period is ${dayText}${win.startHourLabel}-${win.endHourLabel} with an hourly screening score of ${win.avgAqi} (average PM2.5 ${win.avgPm25} µg/m³${pctNote}).${caution}`;
+  return `In the verified 24-hour forecast for ${assessment.city.name} (${provider}), ${todayPart}the lowest-AQI period overall is ${dayText}${win.startHourLabel}-${win.endHourLabel} with an hourly screening score of ${win.avgAqi} (average PM2.5 ${win.avgPm25} µg/m³${pctNote}).${caution}`;
+}
+
+function buildForecastSummaryText(assessment: AirQualityAssessment, isHi: boolean): string {
+  const isFresh = assessment.provenance?.freshness === 'fresh' && !assessment.isCachedFallback;
+  const win = assessment.bestWindow;
+
+  if (!hasFreshForecast(assessment) || !win) {
+    return buildUnavailableForecastText(assessment, isFresh, isHi);
+  }
+
+  const provider = assessment.provenance?.provider ?? 'Open-Meteo CAMS';
+  const todayWin = findTodayBestWindow(assessment);
+  return isHi
+    ? formatHindiForecastSummary(assessment, win, todayWin, provider)
+    : formatEnglishForecastSummary(assessment, win, todayWin, provider);
 }
 
 function formatComparisonMetric(
@@ -438,6 +524,25 @@ function omitsMissingPollutantMarker(
   return !/(unavailable|not available|missing|उपलब्ध नहीं)/i.test(text);
 }
 
+function hasBareUnavailableWhenForecastPresent(
+  text: string,
+  assessment: AirQualityAssessment,
+  classification: ClassifiedAssistantIntent
+): boolean {
+  if (classification.intent !== 'forecast' || !hasFreshForecast(assessment)) return false;
+  const hasHourMention = /\b\d{1,2}(?::\d{2})?\s?(?:am|pm)\b/i.test(text);
+  if (hasHourMention) return false;
+  return /\b(?:unavailable|none|no data|not available)\b|उपलब्ध नहीं/i.test(text);
+}
+
+function isValuesOnlyCompliant(trimmed: string): boolean {
+  const sentenceCount = trimmed
+    .split(/(?<!\d)[.!?]+(?:\s+|$)/)
+    .filter((s) => s.trim().length > 0).length;
+  if (trimmed.length > 340 || sentenceCount > 2) return false;
+  return !/\b(?:here are|recommendations?|you should)\b/i.test(trimmed);
+}
+
 /**
  * Validates Gemini factual text against authoritative telemetry, format constraints,
  * unit provenance, and zero-unsolicited-advice rules.
@@ -452,26 +557,19 @@ export function validateGeminiFactualText(params: {
   if (trimmed.length < 2) return false;
 
   const details = selectRequestedPollutants(assessment, classification);
+  const violations = [
+    classification.suppressRecommendations && UNSOLICITED_ADVICE_PATTERNS.some((p) => p.test(trimmed)),
+    hasUnverifiedPercentage(trimmed, assessment),
+    hasUnverifiedAqiNumber(trimmed, assessment),
+    claimsSensorWhenModel(trimmed, assessment),
+    guessesMissingUnit(trimmed, details, classification),
+    hasTimeRangeWhenForecastUnavailable(trimmed, assessment, classification),
+    hasBareUnavailableWhenForecastPresent(trimmed, assessment, classification),
+    omitsMissingPollutantMarker(trimmed, details, classification),
+  ];
+  if (violations.some(Boolean)) return false;
 
-  if (classification.suppressRecommendations) {
-    if (UNSOLICITED_ADVICE_PATTERNS.some((p) => p.test(trimmed))) return false;
-  }
-  if (hasUnverifiedPercentage(trimmed, assessment)) return false;
-  if (hasUnverifiedAqiNumber(trimmed, assessment)) return false;
-  if (claimsSensorWhenModel(trimmed, assessment)) return false;
-  if (guessesMissingUnit(trimmed, details, classification)) return false;
-  if (hasTimeRangeWhenForecastUnavailable(trimmed, assessment, classification)) return false;
-  if (omitsMissingPollutantMarker(trimmed, details, classification)) return false;
-
-  if (classification.formatMode === 'values_only') {
-    const sentenceCount = trimmed
-      .split(/(?<!\d)[.!?]+(?:\s+|$)/)
-      .filter((s) => s.trim().length > 0).length;
-    if (trimmed.length > 340 || sentenceCount > 2) return false;
-    if (/\b(?:here are|recommendations?|you should)\b/i.test(trimmed)) return false;
-  }
-
-  return true;
+  return classification.formatMode !== 'values_only' || isValuesOnlyCompliant(trimmed);
 }
 
 /**

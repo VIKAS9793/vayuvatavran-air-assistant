@@ -20,6 +20,7 @@ import { classifyAssistantRequest, type ClassifiedAssistantIntent } from '@/util
 import {
   buildDeterministicFactualResponse,
   buildValidatedGeminiFactualResponse,
+  findTodayBestWindow,
   selectRequestedPollutants,
   validateGeminiFactualText,
 } from '@/utils/factualResponse';
@@ -212,7 +213,13 @@ function formatWindowText(
   hindiUnavailable: string,
   englishUnavailable: string
 ): string {
-  if (window) return `${window.startHourLabel}-${window.endHourLabel}`;
+  if (window) {
+    let dayPrefix = '';
+    if (window.dayLabel === 'Tomorrow') {
+      dayPrefix = language === 'hi' ? 'कल ' : 'tomorrow ';
+    }
+    return `${dayPrefix}${window.startHourLabel}-${window.endHourLabel}`;
+  }
   return language === 'hi' ? hindiUnavailable : englishUnavailable;
 }
 
@@ -509,7 +516,7 @@ function buildFactualSystemInstruction(
       'Answer strictly from the provided provenance metadata whether values come from physical stations or a regional atmospheric model.';
   } else if (classification.intent === 'forecast') {
     formatDirective =
-      'Report only the verified forecast period and numbers provided. If forecast is marked unavailable or stale, state that clearly without inventing times or percentages.';
+      'Report the verified forecast windows from DATA_JSON (todayWindow if present for remaining daytime hours today, and best24hWindow with its dayLabel Today or Tomorrow). If todayWindow is null while best24hWindow is present, state clearly that today has no remaining daytime window and report best24hWindow with its dayLabel. Only state unavailable when forecastAvailable is false.';
   }
 
   return [
@@ -562,7 +569,8 @@ function buildForecastScopedPayload(
       dominant: assessment.cpcb.dominantLabel,
     },
     forecastAvailable: hasForecast,
-    bestWindow: hasForecast ? assessment.bestWindow : null,
+    todayWindow: hasForecast ? findTodayBestWindow(assessment) : null,
+    best24hWindow: hasForecast ? assessment.bestWindow : null,
     pollutants: includePollutants ? details : undefined,
   };
 }
@@ -687,7 +695,8 @@ function buildAdvisoryGroundedPrompt(ctx: AssistantRequestContext, safeQuestion:
       allowedWindow.exposureReductionPct > 0
         ? `, ~${allowedWindow.exposureReductionPct}% lower forecast PM2.5 than 24h peak`
         : '';
-    windowText = `${allowedWindow.startHourLabel}-${allowedWindow.endHourLabel} (screening score ~${allowedWindow.avgAqi}${pctText})`;
+    const dayPrefix = allowedWindow.dayLabel === 'Tomorrow' ? 'tomorrow ' : '';
+    windowText = `${dayPrefix}${allowedWindow.startHourLabel}-${allowedWindow.endHourLabel} (screening score ~${allowedWindow.avgAqi}${pctText})`;
   }
 
   const details = getAuthoritativePollutantDetails(assessment)

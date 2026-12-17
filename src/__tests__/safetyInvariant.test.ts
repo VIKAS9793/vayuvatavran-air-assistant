@@ -4,6 +4,7 @@ import type { AirQualityAssessment, AssistantStructuredResponse, CpcbBand, House
 import { calculateCpcbAqi } from '@/utils/cpcbAqi';
 import { computeBestCleanAirWindow } from '@/services/openMeteo';
 import { classifyAssistantRequest } from '@/utils/assistantIntent';
+import { findTodayBestWindow, validateGeminiFactualText } from '@/utils/factualResponse';
 import {
   getRecommendationSafetyDecision,
   hasAcuteClinicalSymptoms,
@@ -402,6 +403,28 @@ describe('Clinical Safety Policy Matrix, Negative-Context Nuance & Gemini Error 
     const win = computeBestCleanAirWindow(lateNightSlots);
     expect(win).not.toBeNull();
     expect(win?.startHourLabel).not.toBe('9 PM');
+
+    // Today remaining daytime window lookup + reject bare "Unavailable" when fresh forecast exists
+    const freshMod = { ...buildAssessmentForBand('moderate', 'fresh'), hourly24h: lateNightSlots };
+    const forecastClassification = classifyAssistantRequest(
+      'When is the cleanest outdoor period today?',
+      false,
+      freshMod.city
+    );
+    expect(
+      validateGeminiFactualText({
+        answer: 'Unavailable',
+        assessment: freshMod,
+        classification: forecastClassification,
+      })
+    ).toBe(false);
+    const todayWin = findTodayBestWindow({
+      ...freshMod,
+      ...(freshMod.bestWindow
+        ? { bestWindow: { ...freshMod.bestWindow, dayLabel: 'Tomorrow' as const } }
+        : {}),
+    });
+    expect(todayWin).not.toBeNull();
 
     // Test I: Cascade failover on 503 to secondary model for values_only query
     resetQuotaGuardrailsForTest();

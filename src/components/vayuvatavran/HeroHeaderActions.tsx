@@ -39,7 +39,10 @@ function buildHeroViewCopy(
 ) {
   const { cpcb, city } = assessment;
   const bestWindow = getFreshBestWindow(assessment);
-  const bestStart = bestWindow?.startHourLabel ?? '';
+  let bestStart = bestWindow?.startHourLabel ?? '';
+  if (bestWindow?.dayLabel === 'Tomorrow') {
+    bestStart = `${language === 'hi' ? 'कल ' : 'Tomorrow '}${bestWindow.startHourLabel}`;
+  }
   const bestEnd = bestWindow?.endHourLabel ?? '';
   const localizedCity = language === 'hi' ? city.hindiName : city.name;
   const bandLabel = language === 'hi' ? cpcb.hindiLabel : cpcb.label;

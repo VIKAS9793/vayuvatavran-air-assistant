@@ -57,9 +57,13 @@ function formatCleanestHoursLabel(
   if (!bestWindow) {
     return isHi ? 'अभी विश्वसनीय समय उपलब्ध नहीं' : 'Reliable hours unavailable';
   }
+  let prefix = '';
+  if (bestWindow.dayLabel === 'Tomorrow') {
+    prefix = isHi ? 'कल ' : 'Tomorrow ';
+  }
   return isHi
-    ? `${bestWindow.startHourLabel} से ${bestWindow.endHourLabel}`
-    : `${bestWindow.startHourLabel} to ${bestWindow.endHourLabel}`;
+    ? `${prefix}${bestWindow.startHourLabel} से ${bestWindow.endHourLabel}`
+    : `${prefix}${bestWindow.startHourLabel} to ${bestWindow.endHourLabel}`;
 }
 
 function formatExposureShareLine(
