@@ -25,7 +25,10 @@ interface HeroHeaderActionsProps {
 }
 
 function getFreshBestWindow(assessment: AirQualityAssessment): AirQualityAssessment['bestWindow'] {
-  return assessment.provenance?.freshness === 'fresh' ? assessment.bestWindow : null;
+  if (assessment.provenance?.freshness !== 'fresh' || assessment.cpcb.aqi >= 201) {
+    return null;
+  }
+  return assessment.bestWindow;
 }
 
 function buildHeroViewCopy(
@@ -36,8 +39,8 @@ function buildHeroViewCopy(
 ) {
   const { cpcb, city } = assessment;
   const bestWindow = getFreshBestWindow(assessment);
-  const bestStart = bestWindow?.startHourLabel ?? msgs.hero.bestTimeUnavailable;
-  const bestEnd = bestWindow?.endHourLabel ?? msgs.hero.bestTimeUnavailable;
+  const bestStart = bestWindow?.startHourLabel ?? '';
+  const bestEnd = bestWindow?.endHourLabel ?? '';
   const localizedCity = language === 'hi' ? city.hindiName : city.name;
   const bandLabel = language === 'hi' ? cpcb.hindiLabel : cpcb.label;
   const headline = language === 'hi' ? cpcb.hindiHeadline : cpcb.healthHeadline;

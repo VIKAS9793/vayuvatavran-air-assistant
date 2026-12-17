@@ -7,6 +7,7 @@ import { getMessages } from '@/i18n/messages';
 import { SpeechToggleButton } from '@/components/m3e/SpeechToggleButton';
 import { WhatsAppShareLink } from '@/components/m3e/WhatsAppShareLink';
 import { ActionChecklist } from '@/components/m3e/ActionChecklist';
+import { AssistantTableView } from '@/components/vayuvatavran/AssistantTableView';
 import { buildAiReplyShareText, buildWhatsAppShareUrl } from '@/utils/shareAndTts';
 
 interface VoiceReplyCardProps {
@@ -32,6 +33,11 @@ export function VoiceReplyCard({
 }: VoiceReplyCardProps): React.ReactElement {
   const msgs = getMessages(language);
 
+  const showTableOnly = Boolean(
+    turn.response.table && turn.response.formatMode === 'table_only'
+  );
+  const resolvedCity = turn.cityName ?? cityName;
+
   return (
     <div className="rounded-[24px] bg-[var(--md-sys-color-surface-container-lowest)] p-5 space-y-3 border border-[var(--md-sys-color-outline-variant)]/40 shadow-xs">
       <div className="flex items-start justify-between gap-2">
@@ -45,7 +51,7 @@ export function VoiceReplyCard({
           <WhatsAppShareLink
             variant="solid-icon"
             href={buildWhatsAppShareUrl(
-              buildAiReplyShareText(turn.question, turn.response, cityName, language)
+              buildAiReplyShareText(turn.question, turn.response, resolvedCity, language)
             )}
             ariaLabel={msgs.companion.shareWhatsAppAria}
           />
@@ -61,11 +67,17 @@ export function VoiceReplyCard({
         </div>
       </div>
 
-      <p className="m3e-body text-[var(--md-sys-color-on-surface)]">
-        {turn.response.answer}
-      </p>
+      {!showTableOnly ? (
+        <p className="m3e-body text-[var(--md-sys-color-on-surface)] whitespace-pre-line break-words">
+          {turn.response.answer}
+        </p>
+      ) : null}
 
-      <ActionChecklist actions={turn.response.quickActions} />
+      {turn.response.table ? <AssistantTableView table={turn.response.table} /> : null}
+
+      {turn.response.quickActions.length > 0 ? (
+        <ActionChecklist actions={turn.response.quickActions} />
+      ) : null}
     </div>
   );
 }

@@ -225,11 +225,11 @@ export function buildPersonalizedTriage(
 ): readonly ActionTriageItem[] {
   const { cpcb } = assessment;
   const isVeryHighSmog = cpcb.aqi >= 301;
+  const isHighSmog = cpcb.aqi >= 201;
   const bestWindow =
-    assessment.provenance?.freshness === 'fresh' && !isVeryHighSmog
+    assessment.provenance?.freshness === 'fresh' && !isHighSmog
       ? assessment.bestWindow
       : null;
-  const isHighSmog = cpcb.aqi >= 201;
   const isModerate = cpcb.aqi >= 101 && cpcb.aqi < 201;
   const outdoorBuilders: Record<HouseholdProfileId, () => OutdoorTriageCopy> = {
     kids: () => getKidsTriage(assessment, isHighSmog, isModerate),

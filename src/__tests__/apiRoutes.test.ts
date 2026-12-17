@@ -7,7 +7,8 @@ import { clearTelemetryCacheForTest } from '@/services/openMeteo';
 import { resetQuotaGuardrailsForTest } from '@/services/geminiAssistant';
 import { resetOperationalMetricsForTest } from '@/utils/metrics';
 import { resetRateLimiterForTest } from '@/utils/rateLimiter';
-import { DEFAULT_CITY } from '@/data/indianCities';
+import { DEFAULT_CITY, INDIAN_CITY_PRESETS } from '@/data/indianCities';
+import type { AssistantStructuredResponse } from '@/types/airQuality';
 describe('Next.js App Router API Integration & Security Suites', () => {
   beforeEach(() => {
     clearGeocodeCacheForTest();
@@ -258,5 +259,135 @@ describe('Next.js App Router API Integration & Security Suites', () => {
     }
     expect(rateLimitedStatus).toBe(429);
     expect(retryAfterHeader).toBe('60');
+  });
+
+  it('enforces Tests A-F, H, and I across /api/assistant (values, table, units, provenance, missing data, city switch, 503 failure)', async () => {
+    vi.stubEnv('GEMINI_API_KEY', '');
+    const nowIstPrefix = new Date(Date.now() + 5.5 * 3600 * 1000).toISOString().slice(0, 10);
+    const times = Array.from(
+      { length: 24 },
+      (_, idx) => `${nowIstPrefix}T${idx.toString().padStart(2, '0')}:00`
+    );
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL | Request) => {
+        const urlStr = typeof input === 'string' ? input : input.toString();
+        if (urlStr.includes('air-quality-api.open-meteo.com')) {
+          const lat = new URL(urlStr).searchParams.get('latitude') ?? '';
+          const isDelhi = lat.startsWith('28.');
+          return new Response(
+            JSON.stringify({
+              timezone: 'Asia/Kolkata',
+              utc_offset_seconds: 19800,
+              hourly_units: {
+                pm10: 'μg/m³',
+                pm2_5: 'μg/m³',
+                carbon_monoxide: 'μg/m³',
+                nitrogen_dioxide: 'μg/m³',
+                sulphur_dioxide: 'μg/m³',
+                ozone: 'μg/m³',
+              },
+              hourly: {
+                time: times,
+                pm2_5: times.map(() => (isDelhi ? 160 : 66.1)),
+                pm10: times.map(() => (isDelhi ? 240 : 70.3)),
+                nitrogen_dioxide: times.map(() => (isDelhi ? 48 : 21.7)),
+                sulphur_dioxide: times.map(() => (isDelhi ? null : 0)),
+                carbon_monoxide: times.map(() => (isDelhi ? 1100 : 560)),
+                ozone: times.map(() => (isDelhi ? 40 : 128)),
+              },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            hourly: {
+              time: times,
+              temperature_2m: times.map(() => 27),
+              relative_humidity_2m: times.map(() => 60),
+              wind_speed_10m: times.map(() => 10),
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      })
+    );
+
+    const callAssistant = async (
+      question: string,
+      city = DEFAULT_CITY,
+      ip = '198.51.100.12'
+    ) => {
+      const req = new Request('https://vayuvatavran.netlify.app/api/assistant', {
+        method: 'POST',
+        headers: {
+          host: 'vayuvatavran.netlify.app',
+          origin: 'https://vayuvatavran.netlify.app',
+          'content-type': 'application/json',
+          'x-forwarded-for': ip,
+        },
+        body: JSON.stringify({ question, profile: 'kids', language: 'en', city }),
+      });
+      const res = await postAssistant(req);
+      expect(res.status).toBe(200);
+      return (await res.json()) as AssistantStructuredResponse;
+    };
+
+    // Test A: Values only (preserving zero SO2 vs missing)
+    const valuesOnly = await callAssistant('Show PM2.5, PM10, NO2, SO2, CO and O3 values only.');
+    expect(valuesOnly.formatMode).toBe('values_only');
+    expect(valuesOnly.quickActions).toEqual([]);
+    expect(valuesOnly.whyThisMatters).toBe('');
+    expect(valuesOnly.answer).toContain('PM2.5: 66.1 µg/m³');
+    expect(valuesOnly.answer).toContain('SO2: 0 µg/m³');
+    expect(valuesOnly.answer).toContain('CO: 0.56 mg/m³');
+
+    // Test B: Table only with values and data sources
+    const tableOnly = await callAssistant('Return only a table with pollutant values and data sources.');
+    expect(tableOnly.formatMode).toBe('table_only');
+    expect(tableOnly.quickActions).toEqual([]);
+    expect(tableOnly.table?.rows).toHaveLength(6);
+    expect(tableOnly.table?.rows[0]).toContain('Open-Meteo CAMS');
+
+    // Test C & D: Units and Provenance
+    const provenanceRes = await callAssistant(
+      'Is this data from physical monitoring stations or a regional atmospheric model?'
+    );
+    expect(provenanceRes.intent).toBe('data_provenance');
+    expect(provenanceRes.quickActions).toEqual([]);
+    expect(provenanceRes.answer).toContain('Open-Meteo CAMS');
+    expect(provenanceRes.answer.toLowerCase()).toContain('regional atmospheric model');
+
+    // Test E & F: Missing SO2 in Delhi + zero Mumbai leakage
+    const delhiCity = INDIAN_CITY_PRESETS.find((c) => c.id === 'delhi-ncr') ?? DEFAULT_CITY;
+    const delhiValues = await callAssistant('Show all six pollutant values.', delhiCity, '198.51.100.13');
+    expect(delhiValues.answer).toContain('PM2.5: 160 µg/m³');
+    expect(delhiValues.answer).toContain('SO2: Unavailable');
+    expect(delhiValues.answer).not.toContain('66.1');
+
+    // Test I: Upstream air-quality failure returns HTTP 503 instead of misleading 200
+    clearTelemetryCacheForTest();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('upstream failure', { status: 503 }))
+    );
+    const failedReq = new Request('https://vayuvatavran.netlify.app/api/assistant', {
+      method: 'POST',
+      headers: {
+        host: 'vayuvatavran.netlify.app',
+        origin: 'https://vayuvatavran.netlify.app',
+        'content-type': 'application/json',
+        'x-forwarded-for': '198.51.100.14',
+      },
+      body: JSON.stringify({
+        question: 'Show PM2.5, PM10, NO2, SO2, CO and O3 values only.',
+        profile: 'general',
+        language: 'en',
+        city: DEFAULT_CITY,
+      }),
+    });
+    expect((await postAssistant(failedReq)).status).toBe(503);
   });
 });

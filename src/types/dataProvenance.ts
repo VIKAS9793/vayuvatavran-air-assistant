@@ -10,6 +10,11 @@ export type DataFreshness = 'fresh' | 'stale' | 'unavailable';
 
 export type LocationResolution = 'station' | 'coordinate_model' | 'city_model' | 'unknown';
 
+export type PollutantMeasurementType =
+  | 'regional_model_estimate'
+  | 'station_measurement'
+  | 'unknown';
+
 export type AqiCalculationBasis =
   | 'cpcb_24h_official'
   | 'hourly_screening'

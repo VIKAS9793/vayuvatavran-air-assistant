@@ -85,8 +85,9 @@ export function TodayPulseView({
 
   const triage = assessment ? buildPersonalizedTriage(assessment, profile) : [];
   const primaryActionTitle = getPrimaryActionTitle(triage[0], language);
+  const routineCount = Math.min(4, completedActionsCount);
   const impact = assessment
-    ? calculateHouseholdImpact(assessment, profile, completedActionsCount, sharedCommuteTrips)
+    ? calculateHouseholdImpact(assessment, profile, routineCount, sharedCommuteTrips)
     : null;
 
   const quickPrompts = getQuickFamilyPrompts(language, 'home');
@@ -146,7 +147,7 @@ export function TodayPulseView({
 
       {assessment ? (
         <div ref={windowRef}>
-          <DiurnalCleanWindow assessment={assessment} language={language} />
+          <DiurnalCleanWindow key={assessment.city.id} assessment={assessment} language={language} />
         </div>
       ) : null}
 

@@ -1,5 +1,5 @@
 import type { M3ShapeName } from '@/design/shapes';
-import type { DataProvenance } from '@/types/dataProvenance';
+import type { DataProvenance, PollutantMeasurementType } from '@/types/dataProvenance';
 import type { GuidanceLevel } from '@/utils/recommendationSafety';
 
 export type CpcbBand =
@@ -59,6 +59,21 @@ export interface PollutantReadings {
   readonly o3: number | null;
 }
 
+export type PollutantSymbol = 'PM2.5' | 'PM10' | 'NO2' | 'SO2' | 'CO' | 'O3';
+
+export interface PollutantDetail {
+  readonly key: PollutantKey;
+  readonly symbol: PollutantSymbol;
+  readonly sourceField: string;
+  readonly value: number | null;
+  readonly unit: string;
+  readonly providerUnit: string;
+  readonly provider: string;
+  readonly measurementType: PollutantMeasurementType;
+  readonly available: boolean;
+  readonly averagingPeriod: string;
+}
+
 export interface CpcbSubIndexResult {
   readonly pollutant: PollutantKey;
   readonly label: string;
@@ -95,6 +110,9 @@ export interface HourlyAirSlot {
 export interface CleanAirWindow {
   readonly startHourLabel: string;
   readonly endHourLabel: string;
+  readonly startIsoTime?: string;
+  readonly endIsoTime?: string;
+  readonly dayLabel?: string;
   readonly avgAqi: number;
   readonly avgPm25: number;
   readonly peakPm25: number;
@@ -112,6 +130,7 @@ export interface WeatherSnapshot {
 
 export interface AirQualityAssessment {
   readonly city: CityLocation;
+  readonly timezone?: string;
   readonly updatedAtIso: string;
   readonly updatedAtLabel: string;
   readonly dataSourceLabel: string;
@@ -119,6 +138,7 @@ export interface AirQualityAssessment {
   readonly provenance?: DataProvenance;
   readonly cpcb: CpcbAqiResult;
   readonly pollutants: PollutantReadings;
+  readonly pollutantDetails?: readonly PollutantDetail[];
   readonly weather: WeatherSnapshot;
   readonly hourly24h: readonly HourlyAirSlot[];
   readonly bestWindow: CleanAirWindow | null;
@@ -176,10 +196,32 @@ export interface VoiceAudioPayload {
   readonly durationMs?: number;
 }
 
+export type AssistantIntent =
+  | 'current_data'
+  | 'pollutant_lookup'
+  | 'data_provenance'
+  | 'unit_lookup'
+  | 'comparison'
+  | 'forecast'
+  | 'health_guidance'
+  | 'general_conversation'
+  | 'out_of_scope';
+
+export type AssistantFormatMode = 'values_only' | 'table_only' | 'brief_factual' | 'advisory';
+
+export interface AssistantTableData {
+  readonly caption?: string;
+  readonly headers: readonly string[];
+  readonly rows: readonly (readonly string[])[];
+}
+
 export interface AssistantStructuredResponse {
   readonly transcript?: string;
   readonly detectedLanguageCode?: SupportedSpeechLocale;
+  readonly intent?: AssistantIntent;
+  readonly formatMode?: AssistantFormatMode;
   readonly answer: string;
+  readonly table?: AssistantTableData;
   readonly quickActions: readonly string[];
   readonly whyThisMatters: string;
   readonly estimatedImpact: string;
@@ -187,4 +229,5 @@ export interface AssistantStructuredResponse {
   readonly safetyValidated?: boolean;
   readonly modelUsed: string;
   readonly mode: 'gemini' | 'deterministic_fallback';
+  readonly fallbackReason?: string;
 }

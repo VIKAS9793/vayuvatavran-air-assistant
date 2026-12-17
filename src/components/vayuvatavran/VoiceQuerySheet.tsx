@@ -79,6 +79,13 @@ export function VoiceQuerySheet({
     }
   }
 
+  const activeTurn =
+    latestTurn &&
+    latestTurn.cityId === assessment?.city.id &&
+    (latestTurn.response.detectedLanguageCode?.startsWith(language) ?? true)
+      ? latestTurn
+      : null;
+
   const starterQuestions = getQuickFamilyPrompts(language, 'voice');
 
   return (
@@ -101,18 +108,20 @@ export function VoiceQuerySheet({
           onCancelRecording={cancelRecording}
         />
 
-        {latestTurn ? (
+        {activeTurn ? (
           <VoiceReplyCard
-            turn={latestTurn}
-            cityName={assessment?.city.name ?? 'India'}
+            turn={activeTurn}
+            cityName={activeTurn.cityName ?? assessment?.city.name ?? 'India'}
             language={language}
             ttsSupported={tts.supported}
-            isSpeaking={tts.activeId === latestTurn.id}
+            isSpeaking={tts.activeId === activeTurn.id}
             onToggleSpeak={() =>
               tts.toggleSpeak(
-                latestTurn.id,
-                `${latestTurn.response.answer}. ${latestTurn.response.quickActions.join('. ')}`,
-                latestTurn.response.detectedLanguageCode ?? language
+                activeTurn.id,
+                [activeTurn.response.answer, ...activeTurn.response.quickActions]
+                  .filter((part) => part.trim().length > 0)
+                  .join('. '),
+                activeTurn.response.detectedLanguageCode ?? language
               )
             }
           />

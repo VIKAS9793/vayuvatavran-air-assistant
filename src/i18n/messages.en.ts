@@ -75,7 +75,9 @@ export const EN_MESSAGES: UiMessages = {
     loadingHeading: 'Checking your city’s air right now...',
     loadingSub: 'Finding today’s safest outdoor hours for your family',
     audioSummary: ({ cityName, aqi, bandLabel, headline, start, end }) =>
-      `In ${cityName}, today's air quality score is ${aqi}, which is ${bandLabel}. ${headline} Today's cleanest hours are ${start} to ${end}.`,
+      start && end
+        ? `In ${cityName}, today's air quality score is ${aqi}, which is ${bandLabel}. ${headline} Today's cleanest hours are ${start} to ${end}.`
+        : `In ${cityName}, today's air quality score is ${aqi}, which is ${bandLabel}. ${headline} A reliable cleaner-air outdoor window is unavailable right now.`,
   },
   scale: {
     title: 'India Air Quality Scale',

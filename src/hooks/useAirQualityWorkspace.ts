@@ -158,14 +158,17 @@ async function postAssistantQuery(params: {
   readonly profile: HouseholdProfileId;
   readonly language: LanguageCode;
   readonly city: CityLocation;
+  readonly observedAtLabel?: string;
+  readonly sourceLabel?: string;
 }): Promise<AssistantTurn> {
   const msgs = getMessages(params.language);
+  const { observedAtLabel, sourceLabel, ...requestBody } = params;
   let res: Response;
   try {
     res = await fetch('/api/assistant', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(params),
+      body: JSON.stringify(requestBody),
     });
   } catch {
     throw new AssistantClientError('network_error', msgs.companion.networkError);
@@ -184,6 +187,10 @@ async function postAssistantQuery(params: {
   return {
     id: `turn-${Date.now()}`,
     question: questionLabel,
+    cityId: params.city.id,
+    cityName: params.language === 'hi' ? params.city.hindiName : params.city.name,
+    observedAtLabel,
+    sourceLabel,
     response: payload,
     timestampLabel: new Date().toLocaleTimeString('en-IN', {
       hour: '2-digit',
@@ -376,6 +383,15 @@ async function executeCityTelemetryLoad(params: {
   }
 }
 
+function isDockedAssistantHidden(): boolean {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return false;
+  const aside = document.querySelector('.workspace-assistant');
+  if (aside) {
+    return window.getComputedStyle(aside).display === 'none';
+  }
+  return window.innerWidth < 1392;
+}
+
 async function executeAssistantTurn(params: {
   readonly question?: string;
   readonly audio?: VoiceAudioPayload;
@@ -393,11 +409,7 @@ async function executeAssistantTurn(params: {
   if (!currentAssessment) return null;
 
   params.dispatchAssistant({ type: 'SUBMIT_QUESTION', isVoice: Boolean(params.audio) });
-  if (
-    !params.stayOnCurrentView &&
-    typeof window !== 'undefined' &&
-    window.innerWidth < 1172
-  ) {
+  if (!params.stayOnCurrentView && isDockedAssistantHidden()) {
     params.onSelectTab('companion');
   }
 
@@ -408,15 +420,20 @@ async function executeAssistantTurn(params: {
       profile: params.profile,
       language: params.language,
       city: currentAssessment.city,
+      observedAtLabel: currentAssessment.updatedAtLabel,
+      sourceLabel: currentAssessment.provenance?.provider ?? currentAssessment.dataSourceLabel,
     });
     params.dispatchAssistant({ type: 'RESPONSE_SUCCESS', turn });
 
     if (params.autoSpeakReply && params.autoSpeakVoice) {
       const msgs = getMessages(params.language);
       const notifyTtsFailure = () => params.onShowToast?.(msgs.companion.ttsUnsupportedNotice);
+      const spokenText = [turn.response.answer, ...turn.response.quickActions]
+        .filter((s) => s.trim().length > 0)
+        .join('. ');
       const spoken = speakNowText(
         turn.id,
-        `${turn.response.answer}. ${turn.response.quickActions.join('. ')}`,
+        spokenText,
         turn.response.detectedLanguageCode ?? params.language,
         notifyTtsFailure
       );

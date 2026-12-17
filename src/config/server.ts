@@ -3,8 +3,18 @@ function readPositiveInteger(name: string, fallback: number): number {
   return Number.isInteger(parsed) && parsed > 0 ? parsed : fallback;
 }
 
+const DEFAULT_MODEL_CASCADE = [
+  'gemini-3.1-flash-lite',
+  'gemini-3.5-flash-lite',
+  'gemini-3.5-flash',
+] as const;
+
 function readModelCascade(): readonly string[] {
-  const configured = [process.env.GEMINI_MODEL ?? '', ...((process.env.GEMINI_MODEL_CASCADE ?? '').split(','))]
+  const configured = [
+    process.env.GEMINI_MODEL ?? '',
+    ...(process.env.GEMINI_MODEL_CASCADE ?? '').split(','),
+    ...DEFAULT_MODEL_CASCADE,
+  ]
     .map((model) => model.trim())
     .filter(Boolean);
   return Array.from(new Set(configured));

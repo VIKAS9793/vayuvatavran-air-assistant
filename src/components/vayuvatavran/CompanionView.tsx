@@ -124,14 +124,16 @@ function CompanionFeed({
         <AssistantTurnCard
           key={turn.id}
           turn={turn}
-          cityName={assessment?.city.name ?? 'India'}
+          cityName={turn.cityName ?? (language === 'hi' ? assessment?.city.hindiName : assessment?.city.name) ?? 'India'}
           language={language}
           ttsSupported={tts.supported}
           isSpeaking={tts.activeId === turn.id}
           onToggleSpeak={() =>
             tts.toggleSpeak(
               turn.id,
-              `${turn.response.answer}. ${turn.response.quickActions.join('. ')}`,
+              [turn.response.answer, ...turn.response.quickActions]
+                .filter((part) => part.trim().length > 0)
+                .join('. '),
               turn.response.detectedLanguageCode ?? language
             )
           }

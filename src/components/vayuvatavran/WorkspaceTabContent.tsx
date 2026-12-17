@@ -12,6 +12,7 @@ import type { AssistantMachineState, NavTab } from '@/machines/appStateMachine';
 import { getMessages } from '@/i18n/messages';
 import { TodayPulseView } from '@/components/vayuvatavran/TodayPulseView';
 import { CompanionView } from '@/components/vayuvatavran/CompanionView';
+import { countCompletedRoutineHabits } from '@/data/familyGuidanceContent';
 import type { M3ShapeName } from '@/design/shapes';
 
 const IndoorDefenseView = dynamic(() =>
@@ -87,7 +88,7 @@ export function WorkspaceTabContent({
         profile={profile}
         onChangeProfile={onChangeProfile}
         language={language}
-        completedActionsCount={completedHackIds.length}
+        completedActionsCount={countCompletedRoutineHabits(completedHackIds)}
         sharedCommuteTrips={sharedCommuteTrips}
         onRefreshTelemetry={onRefreshTelemetry}
         onAskPrompt={onAskQuestion}

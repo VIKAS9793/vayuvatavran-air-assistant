@@ -194,6 +194,10 @@ export type AssistantFailureCategory = 'rate_limited' | 'network_error' | 'provi
 export interface AssistantTurn {
   readonly id: string;
   readonly question: string;
+  readonly cityId?: string;
+  readonly cityName?: string;
+  readonly observedAtLabel?: string;
+  readonly sourceLabel?: string;
   readonly response: AssistantStructuredResponse;
   readonly timestampLabel: string;
 }

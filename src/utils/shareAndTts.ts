@@ -129,37 +129,31 @@ export function buildAiReplyShareText(
   language: LanguageCode
 ): string {
   const isHi = language === 'hi';
-  const stepsBlock = formatNumberedSteps(response.quickActions);
+  const lines: string[] = [
+    isHi ? `*वायु-वातावरण सुझाव - ${cityName}*` : `*VayuVatavran Air Guide - ${cityName}*`,
+    isHi ? `सवाल: ${question.trim()}` : `Question: ${question.trim()}`,
+    '',
+    response.answer.trim(),
+  ];
 
-  const raw = isHi
-    ? [
-        `*वायु-वातावरण सुझाव - ${cityName}*`,
-        `सवाल: ${question.trim()}`,
-        '',
-        response.answer.trim(),
-        '',
-        'आसान कदम:',
-        stepsBlock,
-        '',
-        `क्यों मदद मिलती है: ${response.whyThisMatters.trim()}`,
-        `अनुमानित लाभ: ${response.estimatedImpact.trim()}`,
-        'नोट: यह सामान्य परिवार सलाह है, डॉक्टर का विकल्प नहीं।',
-      ].join('\n')
-    : [
-        `*VayuVatavran Air Tip - ${cityName}*`,
-        `Question: ${question.trim()}`,
-        '',
-        response.answer.trim(),
-        '',
-        'Simple steps:',
-        stepsBlock,
-        '',
-        `Why it helps: ${response.whyThisMatters.trim()}`,
-        `Benefit: ${response.estimatedImpact.trim()}`,
-        'Note: Everyday family guidance only, not medical advice.',
-      ].join('\n');
+  if (response.quickActions.length > 0) {
+    lines.push('', isHi ? 'आसान कदम:' : 'Simple steps:', formatNumberedSteps(response.quickActions));
+  }
 
-  return stripEmDashes(raw);
+  const why = response.whyThisMatters.trim();
+  const impact = response.estimatedImpact.trim();
+  if (why || impact) {
+    lines.push('');
+    if (why) lines.push(isHi ? `क्यों मदद मिलती है: ${why}` : `Why it helps: ${why}`);
+    if (impact) lines.push(isHi ? `अनुमानित लाभ: ${impact}` : `Benefit: ${impact}`);
+    lines.push(
+      isHi
+        ? 'नोट: यह सामान्य परिवार सलाह है, डॉक्टर का विकल्प नहीं।'
+        : 'Note: Everyday family guidance only, not medical advice.'
+    );
+  }
+
+  return stripEmDashes(lines.join('\n'));
 }
 
 export function buildImpactShareText(params: {

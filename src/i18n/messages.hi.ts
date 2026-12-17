@@ -75,7 +75,9 @@ export const HI_MESSAGES: UiMessages = {
     loadingHeading: 'ताजा हवा की जांच हो रही है...',
     loadingSub: 'आपके परिवार के लिए सबसे साफ समय निकाल रहे हैं',
     audioSummary: ({ cityName, aqi, bandLabel, headline, start, end }) =>
-      `${cityName} में आज हवा का स्तर ${aqi}, यानी ${bandLabel} है। ${headline} साफ हवा का सबसे अच्छा समय ${start} से ${end} तक है।`,
+      start && end
+        ? `${cityName} में आज हवा का स्तर ${aqi}, यानी ${bandLabel} है। ${headline} साफ हवा का सबसे अच्छा समय ${start} से ${end} तक है।`
+        : `${cityName} में आज हवा का स्तर ${aqi}, यानी ${bandLabel} है। ${headline} अभी साफ हवा का विश्वसनीय बाहरी समय उपलब्ध नहीं है।`,
   },
   scale: {
     title: 'भारत का आधिकारिक वायु स्तर स्केल',

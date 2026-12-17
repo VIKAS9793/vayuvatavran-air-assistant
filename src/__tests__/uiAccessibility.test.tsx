@@ -7,12 +7,15 @@ import { DEFAULT_CITY, INDIAN_CITY_PRESETS } from '@/data/indianCities';
 import type { AirQualityAssessment } from '@/types/airQuality';
 import type { DataProvenance } from '@/types/dataProvenance';
 import { calculateCpcbAqi } from '@/utils/cpcbAqi';
+import { countCompletedRoutineHabits } from '@/data/familyGuidanceContent';
 import { DataSourceStatus } from '@/components/m3e/DataSourceStatus';
 import { ButtonGroup } from '@/components/m3e/ButtonGroup';
 import { BottomSheet } from '@/components/m3e/Overlays';
 import { CitySelectorSheet } from '@/components/vayuvatavran/CitySelectorSheet';
 import { TodayPulseView } from '@/components/vayuvatavran/TodayPulseView';
 import { CompanionView } from '@/components/vayuvatavran/CompanionView';
+import { PollutantBreakdownSheet } from '@/components/vayuvatavran/PollutantBreakdownSheet';
+import { ImpactLedgerView } from '@/components/vayuvatavran/ImpactLedgerView';
 
 async function assertZeroAxeViolations(container: HTMLElement): Promise<void> {
   const results = await axe.run(container, {
@@ -257,5 +260,117 @@ describe('Real DOM Rendering, Focus Stability, State Recovery & Axe Accessibilit
     expect(textbox.value).toBe('Can kids go out at 4 PM?');
     expect(screen.getByRole('button', { name: 'Retry question' })).toBeTruthy();
     await assertZeroAxeViolations(container);
+  });
+
+  it('renders structured tables without unsolicited recommendations, preserves turn city across city switches, and aligns Today/My Habits impact math (Test L + UAT)', async () => {
+    const mumbaiAssessment = createSampleAssessment();
+    const delhiCity = INDIAN_CITY_PRESETS.find((c) => c.id === 'delhi-ncr') ?? DEFAULT_CITY;
+    const delhiAssessment: AirQualityAssessment = { ...mumbaiAssessment, city: delhiCity };
+
+    const { container, rerender } = render(
+      <main>
+        <CompanionView
+          state={{
+            status: 'ready',
+            turns: [
+              {
+                id: 'turn-1',
+                question: 'Return only a table with pollutant values and data sources.',
+                cityId: 'mumbai',
+                cityName: 'Mumbai',
+                observedAtLabel: '3:00 PM IST',
+                sourceLabel: 'Open-Meteo CAMS',
+                timestampLabel: '03:00 pm',
+                response: {
+                  intent: 'pollutant_lookup',
+                  formatMode: 'table_only',
+                  answer: '| Pollutant | Value |\n| --- | --- |\n| PM2.5 | 92 |',
+                  table: {
+                    caption: 'Mumbai (3:00 PM IST)',
+                    headers: ['Pollutant', 'Value', 'Unit', 'Data Source', 'Measurement Type'],
+                    rows: [
+                      ['PM2.5', '92', 'µg/m³', 'Open-Meteo CAMS', 'Regional atmospheric model estimate'],
+                    ],
+                  },
+                  quickActions: [],
+                  whyThisMatters: '',
+                  estimatedImpact: '',
+                  safetyValidated: true,
+                  modelUsed: 'gemini-3.1-flash-lite',
+                  mode: 'gemini',
+                },
+              },
+            ],
+            activeShape: 'Flower',
+            synthesizingVoice: false,
+            errorMessage: null,
+          }}
+          assessment={delhiAssessment}
+          language="en"
+          onSubmitQuestion={() => {}}
+          onClearChat={() => {}}
+          onCopyText={() => {}}
+        />
+      </main>
+    );
+
+    expect(screen.getByRole('table')).toBeTruthy();
+    expect(screen.getByText('Open-Meteo CAMS')).toBeTruthy();
+    expect(screen.queryByText('Why this helps today')).toBeNull();
+    expect(screen.getByText(/Mumbai · 3:00 PM IST/)).toBeTruthy();
+    await assertZeroAxeViolations(container);
+
+    // UAT parity check: non-routine indoor tips (no-incense, diy-filter) must not inflate Today exposure math beyond My Habits
+    const mixedTipIds = ['hack-no-indoor-smoke', 'hack-diy-filter'];
+    expect(countCompletedRoutineHabits(mixedTipIds)).toBe(0);
+
+    rerender(
+      <main>
+        <TodayPulseView
+          assessment={mumbaiAssessment}
+          activeShape="Cookie9Sided"
+          isLoading={false}
+          profile="general"
+          onChangeProfile={() => {}}
+          language="en"
+          completedActionsCount={countCompletedRoutineHabits(mixedTipIds)}
+          sharedCommuteTrips={0}
+          onAskPrompt={() => {}}
+          onOpenWhySheet={() => {}}
+          onOpenVoiceSheet={() => {}}
+          onNavigateIndoor={() => {}}
+          onOpenCompanion={() => {}}
+          onCopyAdvisory={() => {}}
+          whatsAppHref="https://wa.me/"
+        />
+        <ImpactLedgerView
+          assessment={mumbaiAssessment}
+          profile="general"
+          language="en"
+          completedHackIds={mixedTipIds}
+          onToggleHack={() => {}}
+          sharedCommuteTrips={0}
+          onChangeCommuteTrips={() => {}}
+        />
+      </main>
+    );
+    expect(screen.getByText(/~0% modelled exposure change/)).toBeTruthy();
+    expect(screen.getByText('0%')).toBeTruthy();
+
+    // PollutantBreakdownSheet renders Unavailable & Unknown cleanly
+    const partialAssessment: AirQualityAssessment = {
+      ...mumbaiAssessment,
+      pollutants: { pm25: 0, pm10: null, no2: 20, so2: null, coMgM3: 0.5, o3: 30 },
+    };
+    render(
+      <PollutantBreakdownSheet
+        open
+        onClose={() => {}}
+        assessment={partialAssessment}
+        language="en"
+      />
+    );
+    expect(screen.getAllByText('Unavailable').length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText('Unit: Unknown').length).toBeGreaterThanOrEqual(1);
   });
 });

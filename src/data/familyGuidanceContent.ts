@@ -180,6 +180,19 @@ function buildTipTemplates(start: string, end: string): readonly LocalizedTipTem
   ];
 }
 
+export const ROUTINE_HABIT_IDS = [
+  'hack-ventilation',
+  'hack-damp-mop',
+  'hack-kitchen-exhaust',
+  'hack-outdoor-shift',
+] as const;
+
+/** Counts completed daily routine habits consistently across Today and My Habits views. */
+export function countCompletedRoutineHabits(completedHackIds: readonly string[]): number {
+  const routineSet = new Set<string>(ROUTINE_HABIT_IDS);
+  return completedHackIds.filter((id) => routineSet.has(id)).length;
+}
+
 /**
  * Builds localized, low-cost indoor air defense tips synced with today's cleanest ventilation window.
  */
@@ -187,9 +200,9 @@ export function getIndoorDefenseTips(
   assessment: AirQualityAssessment | null,
   language: LanguageCode
 ): readonly IndoorDefenseTip[] {
-  const isSevereOrVeryPoor = (assessment?.cpcb.aqi ?? 0) >= 301;
+  const isElevatedSmog = (assessment?.cpcb.aqi ?? 0) >= 201;
   const usableWindow =
-    assessment && assessment.provenance?.freshness === 'fresh' && !isSevereOrVeryPoor
+    assessment && assessment.provenance?.freshness === 'fresh' && !isElevatedSmog
       ? assessment.bestWindow
       : null;
   const startHourLabel = usableWindow?.startHourLabel ?? 'a reliable window';
@@ -211,9 +224,9 @@ export function getRoutineChecklistItems(
   language: LanguageCode
 ): readonly RoutineChecklistItem[] {
   const isHi = language === 'hi';
-  const isSevereOrVeryPoor = (assessment?.cpcb.aqi ?? 0) >= 301;
+  const isElevatedSmog = (assessment?.cpcb.aqi ?? 0) >= 201;
   const usableWindow =
-    assessment && assessment.provenance?.freshness === 'fresh' && !isSevereOrVeryPoor
+    assessment && assessment.provenance?.freshness === 'fresh' && !isElevatedSmog
       ? assessment.bestWindow
       : null;
   let ventilationLabel = 'Kept outer windows shut when outside haze is elevated';

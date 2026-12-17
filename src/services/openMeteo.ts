@@ -3,6 +3,7 @@ import type {
   CityLocation,
   CleanAirWindow,
   HourlyAirSlot,
+  PollutantDetail,
   PollutantReadings,
   WeatherSnapshot,
 } from '@/types/airQuality';
@@ -17,6 +18,12 @@ import {
   fetchOptionalWaqiGroundStation,
   type WaqiStationReading,
 } from '@/services/indiaGeocoding';
+import {
+  POLLUTANT_SPECS,
+  isMicrogramPerM3Unit,
+  isMilligramPerM3Unit,
+  normalizeProviderUnit,
+} from '@/utils/pollutantMetadata';
 
 export { reverseGeocodeIndiaLocality, searchIndianCities } from '@/services/indiaGeocoding';
 
@@ -28,7 +35,17 @@ const telemetryCache = new TtlBoundedCache<string, AirQualityAssessment>(
   CACHE_TTL_MS
 );
 
+type OpenMeteoHourlyUnits = Partial<
+  Record<
+    'pm10' | 'pm2_5' | 'carbon_monoxide' | 'nitrogen_dioxide' | 'sulphur_dioxide' | 'ozone',
+    string
+  >
+>;
+
 interface OpenMeteoAirResponse {
+  readonly timezone?: string;
+  readonly utc_offset_seconds?: number;
+  readonly hourly_units?: OpenMeteoHourlyUnits;
   readonly hourly?: {
     readonly time?: readonly string[];
     readonly pm10?: readonly (number | null)[];
@@ -67,21 +84,13 @@ function getCurrentIstIndex(times: readonly string[]): number {
   return Math.min(24, Math.max(0, times.length - 25));
 }
 
-function readNearestValidVal(
+function readHourlyNumber(
   arr: readonly (number | null)[] | undefined,
   idx: number
 ): number | null {
-  if (!arr || arr.length === 0) return null;
+  if (!arr || idx < 0 || idx >= arr.length) return null;
   const direct = arr[idx];
-  if (typeof direct === 'number' && Number.isFinite(direct)) return direct;
-
-  for (let offset = 1; offset <= 8; offset++) {
-    const prev = arr[idx - offset];
-    if (typeof prev === 'number' && Number.isFinite(prev)) return prev;
-    const next = arr[idx + offset];
-    if (typeof next === 'number' && Number.isFinite(next)) return next;
-  }
-  return null;
+  return typeof direct === 'number' && Number.isFinite(direct) ? direct : null;
 }
 
 function pickParticulate(
@@ -92,25 +101,140 @@ function pickParticulate(
   if (typeof overrideVal === 'number' && Number.isFinite(overrideVal)) {
     return overrideVal;
   }
-  return readNearestValidVal(series, idx);
+  return readHourlyNumber(series, idx);
+}
+
+function convertCoToMgM3(rawCo: number | null, coUnit: string | undefined): number | null {
+  if (rawCo === null) return null;
+  if (isMicrogramPerM3Unit(coUnit)) return rawCo / 1000;
+  if (isMilligramPerM3Unit(coUnit)) return rawCo;
+  return null;
 }
 
 function extractPollutantsAt(
   hourly: OpenMeteoAirResponse['hourly'],
+  hourlyUnits: OpenMeteoHourlyUnits | undefined,
   idx: number,
   waqiOverride?: WaqiStationReading | null
 ): PollutantReadings {
+  const rawCo = readHourlyNumber(hourly?.carbon_monoxide, idx);
   return {
     pm25: pickParticulate(waqiOverride?.pm25, hourly?.pm2_5, idx),
     pm10: pickParticulate(waqiOverride?.pm10, hourly?.pm10, idx),
-    no2: readNearestValidVal(hourly?.nitrogen_dioxide, idx),
-    so2: readNearestValidVal(hourly?.sulphur_dioxide, idx),
-    coMgM3: (() => {
-      const carbonMonoxide = readNearestValidVal(hourly?.carbon_monoxide, idx);
-      return carbonMonoxide === null ? null : carbonMonoxide / 1000;
-    })(),
-    o3: readNearestValidVal(hourly?.ozone, idx),
+    no2: readHourlyNumber(hourly?.nitrogen_dioxide, idx),
+    so2: readHourlyNumber(hourly?.sulphur_dioxide, idx),
+    coMgM3: convertCoToMgM3(rawCo, hourlyUnits?.carbon_monoxide),
+    o3: readHourlyNumber(hourly?.ozone, idx),
   };
+}
+
+function roundMetricValue(value: number | null, digits: number): number | null {
+  if (value === null || !Number.isFinite(value)) return null;
+  return Number(value.toFixed(digits));
+}
+
+function readWaqiOverrideValue(
+  waqiStation: WaqiStationReading | null,
+  waqiField: 'pm25' | 'pm10' | undefined
+): number | undefined {
+  if (!waqiStation || !waqiField) return undefined;
+  return waqiField === 'pm25' ? waqiStation.pm25 : waqiStation.pm10;
+}
+
+function buildCoPollutantDetail(params: {
+  readonly spec: (typeof POLLUTANT_SPECS)[number];
+  readonly hourly: OpenMeteoAirResponse['hourly'];
+  readonly rawProviderUnit: string | undefined;
+  readonly providerUnit: string;
+  readonly idx: number;
+  readonly normalizedPollutants: PollutantReadings;
+}): PollutantDetail {
+  const { spec, hourly, rawProviderUnit, providerUnit, idx, normalizedPollutants } = params;
+  const rawCo = readHourlyNumber(hourly?.carbon_monoxide, idx);
+  const hasConvertedMg = normalizedPollutants.coMgM3 !== null;
+  const coValue = hasConvertedMg
+    ? roundMetricValue(normalizedPollutants.coMgM3, 2)
+    : roundMetricValue(rawCo, 2);
+  return {
+    key: spec.key,
+    symbol: spec.symbol,
+    sourceField: spec.openMeteoField,
+    value: coValue,
+    unit: hasConvertedMg ? 'mg/m³' : providerUnit,
+    providerUnit,
+    provider: 'Open-Meteo CAMS',
+    measurementType: 'regional_model_estimate',
+    available: coValue !== null,
+    averagingPeriod: isMicrogramPerM3Unit(rawProviderUnit)
+      ? 'current_hour_model (converted from µg/m³)'
+      : 'current_hour_model',
+  };
+}
+
+function buildSinglePollutantDetail(params: {
+  readonly spec: (typeof POLLUTANT_SPECS)[number];
+  readonly hourly: OpenMeteoAirResponse['hourly'];
+  readonly hourlyUnits: OpenMeteoHourlyUnits | undefined;
+  readonly idx: number;
+  readonly waqiStation: WaqiStationReading | null;
+  readonly normalizedPollutants: PollutantReadings;
+}): PollutantDetail {
+  const { spec, hourly, hourlyUnits, idx, waqiStation, normalizedPollutants } = params;
+  const waqiVal = readWaqiOverrideValue(waqiStation, spec.waqiField);
+  if (typeof waqiVal === 'number' && Number.isFinite(waqiVal)) {
+    const stationLabel = waqiStation?.stationName
+      ? `WAQI Ground Station (${waqiStation.stationName})`
+      : 'WAQI Ground Station';
+    return {
+      key: spec.key,
+      symbol: spec.symbol,
+      sourceField: `iaqi.${spec.waqiField}`,
+      value: roundMetricValue(waqiVal, 1),
+      unit: 'µg/m³',
+      providerUnit: 'US-EPA IAQI (inverted to µg/m³)',
+      provider: stationLabel,
+      measurementType: 'station_measurement',
+      available: true,
+      averagingPeriod: 'station_observation',
+    };
+  }
+
+  const rawProviderUnit = hourlyUnits?.[spec.openMeteoField];
+  const providerUnit = normalizeProviderUnit(rawProviderUnit);
+  if (spec.key === 'co') {
+    return buildCoPollutantDetail({
+      spec,
+      hourly,
+      rawProviderUnit,
+      providerUnit,
+      idx,
+      normalizedPollutants,
+    });
+  }
+
+  const rounded = roundMetricValue(readHourlyNumber(hourly?.[spec.openMeteoField], idx), 1);
+  return {
+    key: spec.key,
+    symbol: spec.symbol,
+    sourceField: spec.openMeteoField,
+    value: rounded,
+    unit: providerUnit,
+    providerUnit,
+    provider: 'Open-Meteo CAMS',
+    measurementType: 'regional_model_estimate',
+    available: rounded !== null,
+    averagingPeriod: 'current_hour_model',
+  };
+}
+
+function buildPollutantDetails(params: {
+  readonly hourly: OpenMeteoAirResponse['hourly'];
+  readonly hourlyUnits: OpenMeteoHourlyUnits | undefined;
+  readonly idx: number;
+  readonly waqiStation: WaqiStationReading | null;
+  readonly normalizedPollutants: PollutantReadings;
+}): readonly PollutantDetail[] {
+  return POLLUTANT_SPECS.map((spec) => buildSinglePollutantDetail({ ...params, spec }));
 }
 
 function deriveInversionRisk(
@@ -127,9 +251,9 @@ function buildWeatherSnapshot(
   hourly: OpenMeteoWeatherResponse['hourly'],
   idx: number
 ): WeatherSnapshot {
-  const windValue = readNearestValidVal(hourly?.wind_speed_10m, idx);
-  const humidityValue = readNearestValidVal(hourly?.relative_humidity_2m, idx);
-  const temperatureValue = readNearestValidVal(hourly?.temperature_2m, idx);
+  const windValue = readHourlyNumber(hourly?.wind_speed_10m, idx);
+  const humidityValue = readHourlyNumber(hourly?.relative_humidity_2m, idx);
+  const temperatureValue = readHourlyNumber(hourly?.temperature_2m, idx);
   const windSpeedKmh = windValue === null ? null : Number(windValue.toFixed(1));
   const humidityPct = humidityValue === null ? null : Math.round(humidityValue);
   const temperatureC = temperatureValue === null ? null : Number(temperatureValue.toFixed(1));
@@ -147,6 +271,7 @@ function buildWeatherSnapshot(
 
 function buildHourlyForecastSlots(
   aqHourly: OpenMeteoAirResponse['hourly'],
+  aqHourlyUnits: OpenMeteoHourlyUnits | undefined,
   weatherHourly: OpenMeteoWeatherResponse['hourly'],
   times: readonly string[],
   startIdx: number
@@ -156,7 +281,7 @@ function buildHourlyForecastSlots(
   for (let i = startIdx; i < endIdx; i++) {
     const isoTime = times[i];
     if (!isoTime) continue;
-    const pollutants = extractPollutantsAt(aqHourly, i);
+    const pollutants = extractPollutantsAt(aqHourly, aqHourlyUnits, i);
     let cpcb: ReturnType<typeof calculateCpcbAqi> | null = null;
     try {
       cpcb = calculateCpcbAqi(pollutants);
@@ -164,8 +289,8 @@ function buildHourlyForecastSlots(
       cpcb = null;
     }
     const pm25 = pollutants.pm25;
-    const windValue = readNearestValidVal(weatherHourly?.wind_speed_10m, i);
-    const temperatureValue = readNearestValidVal(weatherHourly?.temperature_2m, i);
+    const windValue = readHourlyNumber(weatherHourly?.wind_speed_10m, i);
+    const temperatureValue = readHourlyNumber(weatherHourly?.temperature_2m, i);
     slots.push({
       isoTime,
       hourLabel: formatHourIst(isoTime),
@@ -181,29 +306,29 @@ function buildHourlyForecastSlots(
 
 type ValidHourlyAirSlot = HourlyAirSlot & { readonly aqi: number; readonly pm25: number };
 
-function findLowestPmWindowStart(hourly: readonly ValidHourlyAirSlot[]): number {
-  const validIndices = hourly.map((_, idx) => idx);
-  const wakingIndices = validIndices
-    .map((idx) => ({
-      hour: Number(hourly[idx]?.isoTime.split('T')[1]?.slice(0, 2) ?? '12'),
-      idx,
-    }))
-    .filter(({ hour }) => hour >= 7 && hour <= 21)
-    .map(({ idx }) => idx);
-
-  const rawCandidates =
-    wakingIndices.length >= 3 ? wakingIndices : validIndices;
-  const candidateStarts = rawCandidates.filter((i) => i + 2 < hourly.length);
+function findLowestWindowStart(hourly: readonly ValidHourlyAirSlot[]): number {
+  const span = hourly.length >= 4 ? 3 : 2;
+  const allCandidates = hourly.map((_, idx) => idx).filter((i) => i + span < hourly.length);
+  const wakingCandidates = allCandidates.filter((idx) => {
+    const hour = Number(hourly[idx]?.isoTime.split('T')[1]?.slice(0, 2) ?? '12');
+    return hour >= 7 && hour <= 18;
+  });
+  const candidateStarts = wakingCandidates.length >= 1 ? wakingCandidates : allCandidates;
 
   let bestStartIdx = 0;
+  let lowestAvgAqi = Number.POSITIVE_INFINITY;
   let lowestAvgPm25 = Number.POSITIVE_INFINITY;
   for (const idx of candidateStarts) {
     const s0 = hourly[idx];
     const s1 = hourly[idx + 1];
     const s2 = hourly[idx + 2];
     if (!s0 || !s1 || !s2) continue;
+    const avgAqi = (s0.aqi + s1.aqi + s2.aqi) / 3;
     const avgPm = (s0.pm25 + s1.pm25 + s2.pm25) / 3;
-    if (avgPm < lowestAvgPm25) {
+    const betterAqi = avgAqi < lowestAvgAqi - 0.5;
+    const tiedAqiLowerPm = Math.abs(avgAqi - lowestAvgAqi) <= 0.5 && avgPm < lowestAvgPm25;
+    if (betterAqi || tiedAqiLowerPm) {
+      lowestAvgAqi = avgAqi;
       lowestAvgPm25 = avgPm;
       bestStartIdx = idx;
     }
@@ -211,43 +336,74 @@ function findLowestPmWindowStart(hourly: readonly ValidHourlyAirSlot[]): number 
   return bestStartIdx;
 }
 
+function buildWindowSummaries(params: {
+  readonly startLabel: string;
+  readonly endLabel: string;
+  readonly dayLabel: string | undefined;
+  readonly avgAqi: number;
+  readonly reduction: number;
+}): { readonly summary: string; readonly hindiSummary: string } {
+  const { startLabel, endLabel, dayLabel, avgAqi, reduction } = params;
+  const dayPrefixEn = dayLabel === 'Tomorrow' ? 'tomorrow ' : '';
+  const dayPrefixHi = dayLabel === 'Tomorrow' ? 'कल ' : 'आज ';
+  const pctPartEn =
+    reduction > 0 ? `, about ${reduction}% lower forecast PM2.5 than 24h peak` : '';
+  const pctPartHi = reduction > 0 ? ` (24 घंटे के पीक PM2.5 से ~${reduction}% कम)` : '';
+  return {
+    summary: `Lowest forecast window: ${dayPrefixEn}${startLabel}-${endLabel} (hourly screening score ${avgAqi}${pctPartEn}).`,
+    hindiSummary: `${dayPrefixHi}साफ हवा और खिड़की खोलने का तुलनात्मक समय ${startLabel}-${endLabel} है (पूर्वानुमान स्तर ${avgAqi}${pctPartHi})।`,
+  };
+}
+
 /**
- * Identifies today's cleanest 3-hour daytime window (preferring waking hours 7 AM-9 PM)
- * and calculates peak-vs-window exposure reduction percentage deterministically.
+ * Identifies the cleanest 3-hour daytime window (7 AM-9 PM IST) from verified hourly
+ * forecast slots, ranking by lowest screening AQI and breaking ties on PM2.5.
  */
 export function computeBestCleanAirWindow(hourly: readonly HourlyAirSlot[]): CleanAirWindow | null {
   const validSlots = hourly.filter(
-    (slot): slot is ValidHourlyAirSlot =>
-      slot.aqi !== null && slot.pm25 !== null
+    (slot): slot is ValidHourlyAirSlot => slot.aqi !== null && slot.pm25 !== null
   );
   const firstSlot = validSlots[0];
   if (!firstSlot || validSlots.length < 3) return null;
 
-  const peakPm25 = validSlots.reduce(
-    (peak, slot) => Math.max(peak, slot.pm25),
-    firstSlot.pm25
-  );
+  const peakPm25 = validSlots.reduce((peak, slot) => Math.max(peak, slot.pm25), firstSlot.pm25);
+  const peakAqi = validSlots.reduce((peak, slot) => Math.max(peak, slot.aqi), firstSlot.aqi);
 
-  const bestStartIdx = findLowestPmWindowStart(validSlots);
+  const bestStartIdx = findLowestWindowStart(validSlots);
   const w0 = validSlots[bestStartIdx] ?? firstSlot;
   const w1 = validSlots[bestStartIdx + 1] ?? w0;
   const w2 = validSlots[bestStartIdx + 2] ?? w1;
   const wEnd = validSlots[bestStartIdx + 3] ?? w2;
   const avgAqi = Math.round((w0.aqi + w1.aqi + w2.aqi) / 3);
   const avgPm25 = Math.round((w0.pm25 + w1.pm25 + w2.pm25) / 3);
-  const reduction = peakPm25 > 0
-    ? Math.min(68, Math.max(0, Math.round(((peakPm25 - avgPm25) / peakPm25) * 100)))
-    : 0;
+  const reduction =
+    avgAqi < peakAqi && peakPm25 > avgPm25 && peakPm25 > 0
+      ? Math.min(68, Math.max(0, Math.round(((peakPm25 - avgPm25) / peakPm25) * 100)))
+      : 0;
+
+  const firstDate = firstSlot.isoTime.slice(0, 10);
+  const winDate = w0.isoTime.slice(0, 10);
+  const dayLabel = firstDate && winDate && firstDate !== winDate ? 'Tomorrow' : 'Today';
+  const { summary, hindiSummary } = buildWindowSummaries({
+    startLabel: w0.hourLabel,
+    endLabel: wEnd.hourLabel,
+    dayLabel,
+    avgAqi,
+    reduction,
+  });
 
   return {
     startHourLabel: w0.hourLabel,
     endHourLabel: wEnd.hourLabel,
+    startIsoTime: w0.isoTime,
+    endIsoTime: wEnd.isoTime,
+    dayLabel,
     avgAqi,
     avgPm25,
     peakPm25: Math.round(peakPm25),
     exposureReductionPct: reduction,
-    summary: `Cleaner breeze window: ${w0.hourLabel}-${wEnd.hourLabel} (expected score ${avgAqi}, about ${reduction}% fresher than peak haze hours).`,
-    hindiSummary: `आज साफ हवा और खिड़की खोलने का सबसे अच्छा समय ${w0.hourLabel}-${wEnd.hourLabel} है (पीक धुंध से ~${reduction}% बेहतर)।`,
+    summary,
+    hindiSummary,
   };
 }
 
@@ -280,6 +436,7 @@ function toIstOffsetIso(rawSlotTime: string | undefined): string | undefined {
 
 function resolveCpcbWithBasis(
   aqHourly: OpenMeteoAirResponse['hourly'],
+  hourlyUnits: OpenMeteoHourlyUnits | undefined,
   currentIdx: number,
   currentPollutants: PollutantReadings,
   waqiStation: WaqiStationReading | null
@@ -290,8 +447,9 @@ function resolveCpcbWithBasis(
       basis: 'station_pm_blended',
     };
   }
+  const coUnit = hourlyUnits?.carbon_monoxide;
   const coSeriesMg = aqHourly?.carbon_monoxide?.map((v) =>
-    typeof v === 'number' && Number.isFinite(v) ? v / 1000 : null
+    convertCoToMgM3(typeof v === 'number' && Number.isFinite(v) ? v : null, coUnit)
   );
   const official = computeOfficialCpcbWindowAqi(
     {
@@ -397,14 +555,41 @@ function assembleAssessment(
   }
 
   const currentIdx = getCurrentIstIndex(times);
-  const currentPollutants = extractPollutantsAt(aqJson.hourly, currentIdx, waqiStation);
+  const currentPollutants = extractPollutantsAt(
+    aqJson.hourly,
+    aqJson.hourly_units,
+    currentIdx,
+    waqiStation
+  );
   const { cpcb, basis } = resolveCpcbWithBasis(
     aqJson.hourly,
+    aqJson.hourly_units,
     currentIdx,
     currentPollutants,
     waqiStation
   );
-  const hourly24h = buildHourlyForecastSlots(aqJson.hourly, weatherJson.hourly, times, currentIdx);
+  const normalizedPollutants: PollutantReadings = {
+    pm25: roundMetricValue(currentPollutants.pm25, 1),
+    pm10: roundMetricValue(currentPollutants.pm10, 1),
+    no2: roundMetricValue(currentPollutants.no2, 1),
+    so2: roundMetricValue(currentPollutants.so2, 1),
+    coMgM3: roundMetricValue(currentPollutants.coMgM3, 2),
+    o3: roundMetricValue(currentPollutants.o3, 1),
+  };
+  const pollutantDetails = buildPollutantDetails({
+    hourly: aqJson.hourly,
+    hourlyUnits: aqJson.hourly_units,
+    idx: currentIdx,
+    waqiStation,
+    normalizedPollutants,
+  });
+  const hourly24h = buildHourlyForecastSlots(
+    aqJson.hourly,
+    aqJson.hourly_units,
+    weatherJson.hourly,
+    times,
+    currentIdx
+  );
   const now = new Date();
   const updatedAtLabel = new Intl.DateTimeFormat('en-IN', {
     timeZone: 'Asia/Kolkata',
@@ -415,6 +600,7 @@ function assembleAssessment(
 
   return {
     city,
+    timezone: aqJson.timezone ?? 'Asia/Kolkata',
     updatedAtIso: now.toISOString(),
     updatedAtLabel: `${updatedAtLabel} IST`,
     dataSourceLabel: waqiStation
@@ -422,15 +608,8 @@ function assembleAssessment(
       : 'Regional atmospheric model (Open-Meteo CAMS) · India scale',
     isCachedFallback: false,
     cpcb,
-    pollutants: {
-      pm25: currentPollutants.pm25 === null ? null : Number(currentPollutants.pm25.toFixed(1)),
-      pm10: currentPollutants.pm10 === null ? null : Number(currentPollutants.pm10.toFixed(1)),
-      no2: currentPollutants.no2 === null ? null : Number(currentPollutants.no2.toFixed(1)),
-      so2: currentPollutants.so2 === null ? null : Number(currentPollutants.so2.toFixed(1)),
-      coMgM3:
-        currentPollutants.coMgM3 === null ? null : Number(currentPollutants.coMgM3.toFixed(2)),
-      o3: currentPollutants.o3 === null ? null : Number(currentPollutants.o3.toFixed(1)),
-    },
+    pollutants: normalizedPollutants,
+    pollutantDetails,
     weather: buildWeatherSnapshot(weatherJson.hourly, currentIdx),
     hourly24h,
     bestWindow: computeBestCleanAirWindow(hourly24h),

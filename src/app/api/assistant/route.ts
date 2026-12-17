@@ -2,7 +2,11 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { SERVER_CONFIG } from '@/config/server';
 import { fetchAirQualityAssessment } from '@/services/openMeteo';
-import { generateAssistantAdvice, isValidAudioPayload } from '@/services/geminiAssistant';
+import {
+  generateAssistantAdvice,
+  isValidAudioPayload,
+  sanitizeUserPrompt,
+} from '@/services/geminiAssistant';
 import { isTrustedOrigin } from '@/utils/security';
 import { checkRateLimit, extractTrustedClientKey } from '@/utils/rateLimiter';
 import { recordRouteTelemetry } from '@/utils/metrics';
@@ -149,7 +153,13 @@ export async function POST(request: Request): Promise<NextResponse> {
     return NextResponse.json({ error: 'Invalid assistant request payload.' }, { status: 400, headers: rate.headers });
   }
 
-  const city = parsed.data.city as CityLocation;
+  const rawCity = parsed.data.city;
+  const city: CityLocation = {
+    ...rawCity,
+    name: sanitizeUserPrompt(rawCity.name).slice(0, 80) || 'India',
+    hindiName: sanitizeUserPrompt(rawCity.hindiName).slice(0, 80) || 'भारत',
+    state: sanitizeUserPrompt(rawCity.state).slice(0, 80) || 'India',
+  };
   if (!isValidCityLocation(city)) {
     return NextResponse.json({ error: 'Assistant location must be within India.' }, { status: 422, headers: rate.headers });
   }
